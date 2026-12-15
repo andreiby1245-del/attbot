@@ -180,6 +180,16 @@ Tempo mínimo entre comandos por pessoa e por tipo (com aviso único de quanto f
 - O erro "memes.resolveSoundLink is not a function" foi corrigido (a função existia, mas não estava exposta no objeto que o bot usa).
 - Aceita qualquer link do Myinstants: página do som com ou sem `www`, com ou sem `/pt/` ou `/en/`, com query string, link direto `.mp3`, e o link no meio de um texto. O bot pega o **som principal** da página (botão grande), não os relacionados.
 
+### 3.0.0 — tempo por figurinha, padrão 512×512 real, 17 novos comandos, boot inteligente e aviso `@todos`
+- **Tempo de cada figurinha:** `!f`, `!fs`, `!fsa`, `!fsw`, `!fst`, `!a`, `!fcirc`, `!fcheia`, `!fqc` e `!fmeme` medem e exibem o tempo exato de geração (ms/s), resolução `512×512` e tamanho em KB. Histórico persistido em `dados/tempos-figurinhas.json` e comando `!tempos`.
+- **Padrão 512×512 garantido:** `format=rgba` antes do `pad` no FFmpeg (fim das barras pretas em vídeos), normalização de `VP8X` + detecção de alpha `VP8L` + EXIF `sticker-width`/`sticker-height` = `512`, envio com `width: 512, height: 512` e novos modos `contain`, `cover`, `blur` e `fill`.
+- **Importação automática pelo GitHub sem perder a conexão:** origem padrão migrada para `andreiby1245-del/attbot` (branch `main`, raiz), suporte a `GITHUB_TOKEN`, **hot-reload** para `extras.mjs` e arquivos do painel (sem derrubar o socket), e reinício supervisionado por `main.mjs` mantendo `sessao-whatsapp/`, `config.json`, `.env` e `dados/` intactos com rollback automático.
+- **Aviso para todo mundo do grupo:** `announceUpdateIfPending` lê `novidades.json` completo e menciona todos os participantes (`mentions` / hidetag `@todos`) com pausa segura de 1,2s entre grupos.
+- **17 novos comandos (`extras.mjs`):** `!fcirc`, `!fcheia`, `!fqc`, `!fmeme`, `!toimg`, `!tempos`, `!novidades`, `!status`, `!atualizar`, `!todos`, `!sorteio`, `!enquete`, `!dado`, `!moeda`, `!clima`, `!cotacao` e `!resumo`.
+- **Rotinas de inicialização (`startup.mjs`):** backup preventivo de `creds.json`, limpeza de temporários `bmax-*`, verificação de FFmpeg/codecs/yt-dlp, pré-aquecimento do Sharp 512×512, limpeza de cache de sons e consulta de versões no npm.
+- **Extensões atualizadas:** `baileys ^7.2.2`, `sharp ^0.35.6`, `protobufjs ^7.6.6`.
+- **Painel local modernizado:** `panel-v3.css` + `panel-v3.js` com barra de telemetria em `/v3/telemetry`.
+
 ## Como publicar e importar uma atualização (sem parar o bot)
 
 Vale para qualquer mudança nos arquivos do bot. Pré-requisito: o PC já estar na versão 2.2.0 ou superior — o painel local mostra a aba **Atualizações**. Se essa aba não existir, instale o pacote completo uma única vez (extraia o ZIP por cima da pasta e abra o `INICIAR-WINDOWS.bat`).

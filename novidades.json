@@ -1,0 +1,31 @@
+{
+  "version": "3.0.0",
+  "previousVersion": "2.8.1",
+  "releasedAt": "2026-12-15",
+  "repo": "andreiby1245-del/attbot",
+  "branch": "main",
+  "title": "Bmax 2.0 v3.0.0 — Padrão 512×512, Tempo por Figurinha, Hot-Reload & Aviso @todos",
+  "summary": "Atualização completa mantendo toda a infraestrutura original (main.mjs + nucleo.mjs + sessao-whatsapp protegida): tempo exato de cada figurinha, padronização real 512×512 com transparência corrigida, 17 novos comandos, rotinas inteligentes de inicialização, importação automática do GitHub sem perder a conexão e aviso para todos os membros do grupo.",
+  "highlights": [
+    "⏱️ Tempo de cada figurinha: todo comando (!f, !fs, !fsa, !fsw, !fst, !a, !fcirc, !fcheia, !fqc, !fmeme) mede e informa o tempo exato de geração (ms/s), resolução 512×512 e tamanho em KB, com histórico salvo em dados/tempos-figurinhas.json.",
+    "📐 Todas as figurinhas no padrão 512×512: correção do filtro FFmpeg (format=rgba antes do pad para transparência real sem borda preta), normalização de largura/altura no chunk VP8X + EXIF (sticker-width/height = 512) + envio com width/height 512 no WhatsApp, e novos modos de enquadramento (contain, cover, blur, fill).",
+    "🔄 Importação automática pelo GitHub sem perder a conexão: origem migrada para andreiby1245-del/attbot (raiz, branch main), hot-reload instantâneo para painel/extras sem derrubar o socket, e reinício supervisionado pelo main.mjs preservando sessao-whatsapp/, config.json, .env e dados/ com rollback automático.",
+    "📣 Aviso de novidades para todo mundo do grupo: notificação automática pós-atualização com menção silenciosa (@todos / hidetag) a todos os participantes, leitura completa de novidades.json e pausa segura anti-spam entre grupos.",
+    "📦 Extensões atualizadas: baileys 7.0.0-rc14 → 7.2.2 (estável), sharp 0.34.5 → 0.35.6, protobufjs 7.5.6 → 7.6.6 (compatível com figurinhas com som), além de checagem automática no npm e diagnóstico de FFmpeg/yt-dlp.",
+    "🚀 10 rotinas de inicialização (startup.mjs): backup preventivo do creds.json, limpeza de temporários bmax-*, pré-aquecimento do Sharp 512×512, verificação de FFmpeg/yt-dlp, checagem de cache de sons e resumo opcional ao dono.",
+    "✨ 17 novos comandos (extras.mjs, recarregável ao vivo): !fcirc, !fcheia, !fqc, !fmeme, !toimg, !tempos, !novidades, !status, !atualizar, !todos, !sorteio, !enquete, !dado, !moeda, !clima, !cotacao e !resumo.",
+    "🎨 Painel modernizado (panel-v3.css + panel-v3.js + painel online Next.js): visual refinado com métricas de tempo de figurinha, diagnóstico de boot, histórico de versões e central de sincronização."
+  ],
+  "newCommands": [
+    "!fcirc", "!fcheia", "!fqc", "!fmeme", "!toimg", "!tempos", "!novidades",
+    "!status", "!atualizar", "!todos", "!sorteio", "!enquete", "!dado", "!moeda",
+    "!clima", "!cotacao", "!resumo"
+  ],
+  "protectedPaths": [
+    "sessao-whatsapp/",
+    "config.json",
+    ".env",
+    "dados/",
+    "backups/"
+  ]
+}

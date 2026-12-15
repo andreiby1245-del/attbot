@@ -66,7 +66,7 @@ export function describeSource(update) {
   return {
     kind: 'github',
     label: `GitHub · ${repo} (${branch}${path ? ' /' + path : ''})`,
-    listUrl: `https://api.github.com/repos/${repo}/contents/${encodedPath}?ref=${encodeURIComponent(branch)}`,
+    listUrl: `https://api.github.com/repos/${repo}/contents${encodedPath ? '/' + encodedPath : ''}?ref=${encodeURIComponent(branch)}`,
     // Baixar pelo hash do blob evita o cache de alguns minutos do raw.githubusercontent.com.
     fileUrl: entry => `https://api.github.com/repos/${repo}/git/blobs/${entry.sha}`,
     rawUrl: entry => `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(branch)}/${encodedPath ? encodedPath + '/' : ''}${encodeURIComponent(entry.name)}`,
@@ -165,9 +165,17 @@ export function createUpdater({
     return { ...state, changed: state.changed.map(file => ({ name: file.name, size: file.size, status: file.status })), busy: state.phase !== 'idle' };
   }
 
+  function authHeaders(url) {
+    const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+    if (token && String(url).startsWith('https://api.github.com/')) {
+      return { Authorization: `Bearer ${token}` };
+    }
+    return {};
+  }
+
   async function fetchJson(url, headers = {}) {
     const res = await fetchImpl(url, {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'bmax-updater', ...headers },
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'bmax-updater/3.0', ...authHeaders(url), ...headers },
       signal: AbortSignal.timeout(15_000),
       redirect: 'follow',
     });
@@ -199,7 +207,7 @@ export function createUpdater({
     const result = {
       files,
       version: !Array.isArray(json) && typeof json?.version === 'string' ? json.version : null,
-      notes: !Array.isArray(json) && typeof json?.notes === 'string' ? json.notes.slice(0, 300) : null,
+      notes: !Array.isArray(json) && typeof json?.notes === 'string' ? json.notes.slice(0, 1800) : null,
     };
     etag = res.headers.get('etag');
     etagFor = source.listUrl;
@@ -210,7 +218,7 @@ export function createUpdater({
   async function downloadEntry(source, entry) {
     const attempt = async (url, accept) => {
       const res = await fetchImpl(url, {
-        headers: { Accept: accept, 'User-Agent': 'bmax-updater' },
+        headers: { Accept: accept, 'User-Agent': 'bmax-updater/3.0', ...authHeaders(url) },
         signal: AbortSignal.timeout(30_000),
         redirect: 'follow',
       });
@@ -260,12 +268,23 @@ export function createUpdater({
         if (pkg) {
           try { remoteVersion = String(JSON.parse((await downloadEntry(source, pkg)).toString('utf8')).version || '') || null; } catch {}
         }
+        const changelogEntry = remote.files.find(file => file.name === 'novidades.json');
+        if (changelogEntry && changed.some(file => file.name === 'novidades.json')) {
+          try {
+            const parsed = JSON.parse((await downloadEntry(source, changelogEntry)).toString('utf8'));
+            if (Array.isArray(parsed?.highlights) && parsed.highlights.length) {
+              notes = parsed.highlights.map(item => `• ${item}`).join('\n').slice(0, 1800);
+            } else if (typeof parsed?.summary === 'string') {
+              notes = parsed.summary.slice(0, 1800);
+            }
+          } catch {}
+        }
         if (source.commitUrl) {
           try {
             const res = await fetchJson(source.commitUrl);
             if (res.ok) {
               const [commit] = await res.json();
-              notes = String(commit?.commit?.message || '').split(/\r?\n/)[0].slice(0, 160) || null;
+              if (!notes) notes = String(commit?.commit?.message || '').trim().slice(0, 800) || null;
               notesAt = commit?.commit?.committer?.date || commit?.commit?.author?.date || null;
             }
           } catch {}
@@ -378,7 +397,9 @@ export function createUpdater({
       }
 
       const version = await localVersion();
-      const restart = changed.some(file => file.name.endsWith('.mjs') || file.name === 'package.json');
+      // Hot-reload: painel (.html/.css/.js), novidades.json, README.md e extras.mjs não precisam reiniciar o socket!
+      const HOT_RELOADABLE = new Set(['extras.mjs']);
+      const restart = changed.some(file => (file.name.endsWith('.mjs') && !HOT_RELOADABLE.has(file.name)) || file.name === 'package.json');
       let needsInstall = false;
       if (changed.some(file => file.name === 'package.json')) {
         try {

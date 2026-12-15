@@ -25,6 +25,10 @@ const COMMAND_EMOJI = {
   rank: '🏆', pontos: '⭐', jogos: '🎮', quiz: '🧠', forca: '🪢', conta: '🧮', numero: '🎯', anagrama: '🔀', r: '✍️', parar: '🛑',
   ia: '🤖', p: '🔎', menu: '📋', ajuda: '❓', sobre: 'ℹ️', ping: '📡', hora: '⏰', data: '📅', ola: '👋', contato: '👤',
   bemvindo: '👋', avisodeatualizacao: '🆙',
+  fcirc: '⭕', fcheia: '🔲', fqc: '💬', fmeme: '😂', toimg: '🖼️',
+  tempos: '⏱️', novidades: '🆕', status: '🩺', atualizar: '🔄',
+  todos: '📣', sorteio: '🎟️', enquete: '📊', dado: '🎲', moeda: '🪙',
+  clima: '🌤️', cotacao: '💱', resumo: '📑',
 };
 
 function shortDescription(text) {

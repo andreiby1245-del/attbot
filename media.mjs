@@ -96,9 +96,16 @@ export async function attachStickerMetadata(webpBuffer, meta = {}) {
       const payload = Buffer.from(webpBuffer.subarray(dataStart, dataEnd));
       if (fourcc === 'VP8X' && payload.length >= 10) {
         payload[0] |= 0x08;
+        const targetW = Number(meta.width || 512);
+        const targetH = Number(meta.height || 512);
+        payload.writeUIntLE(Math.max(1, targetW) - 1, 4, 3);
+        payload.writeUIntLE(Math.max(1, targetH) - 1, 7, 3);
         hasVp8x = true;
       } else if (fourcc === 'ALPH') {
         hasAlpha = true;
+      } else if (fourcc === 'VP8L' && payload.length >= 5) {
+        // Bit de alpha no cabeçalho VP8L (byte 4, bit 4)
+        if ((payload[4] & 0x10) !== 0) hasAlpha = true;
       } else if (fourcc === 'ANIM') {
         hasAnim = true;
       }
@@ -198,14 +205,13 @@ async function makeStickerImpl(source, text = '', meta = {}, options = {}) {
     throw new Error('Envie ou responda a uma imagem JPEG, PNG ou WebP com até 5 MB.');
   }
   const overlay = captionSvg(text);
-  const qualities = [68, 56, 45, 36, 28, 20];
+  const baseCanvas = await renderStandardImage512(source, options.fit, overlay);
+  const qualities = [72, 58, 46, 36, 28, 20, 14, 10];
   for (const quality of qualities) {
-    const operation = sharp(source, { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'warning', animated: false })
-      .rotate()
-      .resize(stickerResize(options.fit));
-    if (overlay) operation.composite([{ input: overlay, left: 0, top: 0 }]);
-    const raw = await operation.webp({ quality, effort: 6, alphaQuality: 75, smartSubsample: true }).toBuffer();
-    const out = await attachStickerMetadata(raw, { ...meta, width: 512, height: 512, emojis: ['🤖'] });
+    const raw = await sharp(baseCanvas)
+      .webp({ quality, effort: 4, alphaQuality: 78, smartSubsample: true })
+      .toBuffer();
+    const out = await attachStickerMetadata(raw, { ...meta, width: STICKER_SIZE, height: STICKER_SIZE, emojis: ['🤖'] });
     if (out.length <= STICKER_BYTES) return out;
   }
   throw new Error('A imagem ficou grande demais para uma figurinha do WhatsApp (100 KB). Tente uma foto mais simples ou retire o texto.');
@@ -226,11 +232,7 @@ async function makeAnimatedCardFromImageImpl(source, text = '', meta = {}, optio
     throw new Error('Envie ou responda a uma imagem JPEG, PNG ou WebP com até 5 MB.');
   }
   const overlay = captionSvg(text);
-  const operation = sharp(source, { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'warning', animated: false })
-    .rotate()
-    .resize(stickerResize(options.fit));
-  if (overlay) operation.composite([{ input: overlay, left: 0, top: 0 }]);
-  const pngBuffer = await operation.png().toBuffer();
+  const pngBuffer = await renderStandardImage512(source, options.fit, overlay);
 
   const dir = await mkdtemp(join(tmpdir(), 'bmax-animimg-'));
   const inFile = join(dir, 'quadro.png');
@@ -856,30 +858,66 @@ export const STICKER_SIZE = 512;
  *   'contain' (padrão do WhatsApp) — mídia inteira, centralizada, sobras transparentes; nada é cortado.
  *   'cover'  — preenche o quadro todo, recortando as pontas do lado maior (figurinha "cheia").
  */
-export const STICKER_FITS = ['contain', 'cover'];
+export const STICKER_FITS = ['contain', 'cover', 'blur', 'fill'];
 export function normalizeFit(value) {
-  return value === 'cover' ? 'cover' : 'contain';
+  return STICKER_FITS.includes(value) ? value : 'contain';
 }
 
-/** Opções do sharp para encaixar uma foto no quadro, conforme o modo. */
+/** Opções do sharp para encaixar uma foto no quadro exato 512×512, conforme o modo. */
 export function stickerResize(fit) {
   const s = STICKER_SIZE;
-  return normalizeFit(fit) === 'cover'
-    ? { width: s, height: s, fit: 'cover', position: 'attention', withoutEnlargement: false }
-    : { width: s, height: s, fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 }, withoutEnlargement: false };
+  const mode = normalizeFit(fit);
+  if (mode === 'cover') return { width: s, height: s, fit: 'cover', position: 'attention', withoutEnlargement: false };
+  if (mode === 'fill') return { width: s, height: s, fit: 'fill', withoutEnlargement: false };
+  return { width: s, height: s, fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 }, withoutEnlargement: false };
+}
+
+/** Renderiza qualquer foto em PNG RGBA exatamente 512×512 (suporta contain, cover, blur e fill). */
+export async function renderStandardImage512(source, fit = 'contain', overlay = null) {
+  const s = STICKER_SIZE;
+  const mode = normalizeFit(fit);
+  let pipeline;
+  if (mode === 'blur') {
+    const fg = await sharp(source, { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'error', animated: false })
+      .rotate()
+      .resize({ width: s, height: s, fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 }, withoutEnlargement: false })
+      .ensureAlpha()
+      .png()
+      .toBuffer();
+    const layers = [{ input: fg, left: 0, top: 0 }];
+    if (overlay) layers.push({ input: overlay, left: 0, top: 0 });
+    pipeline = sharp(source, { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'error', animated: false })
+      .rotate()
+      .resize({ width: s, height: s, fit: 'cover', withoutEnlargement: false })
+      .blur(18)
+      .modulate({ brightness: 0.72 })
+      .ensureAlpha()
+      .composite(layers);
+  } else {
+    pipeline = sharp(source, { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'error', animated: false })
+      .rotate()
+      .ensureAlpha()
+      .resize(stickerResize(mode));
+    if (overlay) pipeline.composite([{ input: overlay, left: 0, top: 0 }]);
+  }
+  return pipeline.png().toBuffer();
 }
 
 /**
- * Filtro FFmpeg que encaixa qualquer proporção (retrato, paisagem, quadrado) no quadro 512×512
- * sem cortar nem distorcer: reduz pelo lado maior e preenche o resto com transparência.
+ * Filtro FFmpeg que garante 512×512 exato em qualquer proporção.
+ * Converte para RGBA ANTES do pad para que as bordas fiquem realmente transparentes
+ * (no yuv420p o FFmpeg ignorava o alpha e pintava barras pretas).
  */
 export function stickerVideoFilter(fps, fit = 'contain') {
   const s = STICKER_SIZE;
-  if (normalizeFit(fit) === 'cover') {
-    // Aumenta até cobrir o quadro e recorta o centro: figurinha cheia, sem bordas.
-    return `fps=${fps},scale=${s}:${s}:force_original_aspect_ratio=increase:flags=lanczos,crop=${s}:${s},setsar=1,format=yuva420p`;
+  const mode = normalizeFit(fit);
+  if (mode === 'cover') {
+    return `fps=${fps},scale=${s}:${s}:force_original_aspect_ratio=increase:flags=lanczos,crop=${s}:${s},setsar=1:1,format=yuva420p`;
   }
-  return `fps=${fps},scale=${s}:${s}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${s}:${s}:(ow-iw)/2:(oh-ih)/2:color=0x00000000,setsar=1,format=yuva420p`;
+  if (mode === 'fill') {
+    return `fps=${fps},scale=${s}:${s}:flags=lanczos,setsar=1:1,format=yuva420p`;
+  }
+  return `fps=${fps},format=rgba,scale=${s}:${s}:force_original_aspect_ratio=decrease:flags=lanczos,pad=${s}:${s}:(ow-iw)/2:(oh-ih)/2:color=0x00000000,setsar=1:1,format=yuva420p`;
 }
 
 async function makeAnimatedStickerImpl(video, meta = {}, options = {}) {
@@ -1065,23 +1103,71 @@ export async function downloadDirectMp4(input) {
   return requestMp4(url, address, 0);
 }
 
-// ───────── Tempos de geração (para o !ping) ─────────
+// ───────── Tempos de geração (para cada figurinha, !tempos, !ping e painel) ─────────
+export function formatStickerTime(ms) {
+  const n = Math.max(1, Math.round(Number(ms) || 0));
+  return n >= 1000 ? `${(n / 1000).toFixed(2).replace('.', ',')}s` : `${n} ms`;
+}
+
 const timings = [];
+let timingsFile = null;
+let saveTimer = null;
+
+function scheduleTimingsSave() {
+  if (!timingsFile || saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    void writeFile(timingsFile, JSON.stringify(timings.slice(-200), null, 2), 'utf8').catch(() => {});
+  }, 1500);
+  if (saveTimer.unref) saveTimer.unref();
+}
+
 export const stickerTimings = {
-  record(kind, ms) {
-    timings.push({ kind, ms, at: Date.now() });
-    if (timings.length > 60) timings.splice(0, timings.length - 60);
+  async bindFile(filePath) {
+    timingsFile = filePath;
+    try {
+      const parsed = JSON.parse(await readFile(filePath, 'utf8'));
+      if (Array.isArray(parsed)) {
+        timings.length = 0;
+        for (const row of parsed.slice(-200)) {
+          if (row && typeof row.kind === 'string' && Number.isFinite(Number(row.ms))) {
+            timings.push({ kind: row.kind, ms: Math.round(Number(row.ms)), kb: Number(row.kb) || null, at: Number(row.at) || Date.now() });
+          }
+        }
+      }
+    } catch {}
+    return timings.length;
   },
-  /** Resumo por tipo: média, último e quantidade (das últimas 60 figurinhas). */
+  record(kind, ms, extra = {}) {
+    timings.push({ kind, ms: Math.max(1, Math.round(ms)), kb: extra.kb || null, at: Date.now() });
+    if (timings.length > 200) timings.splice(0, timings.length - 200);
+    scheduleTimingsSave();
+  },
+  recent(limit = 10) {
+    return timings.slice(-Math.max(1, limit)).reverse();
+  },
+  /** Resumo por tipo: média, mín, máx, p95, último e quantidade (últimas 200 figurinhas). */
   summary() {
     const byKind = new Map();
     for (const entry of timings) {
-      if (Date.now() - entry.at > 6 * 3600_000) continue;
+      if (Date.now() - entry.at > 7 * 24 * 3600_000) continue;
       const list = byKind.get(entry.kind) || [];
       list.push(entry.ms);
       byKind.set(entry.kind, list);
     }
-    return [...byKind.entries()].map(([kind, list]) => ({ kind, count: list.length, avg: Math.round(list.reduce((a, b) => a + b, 0) / list.length), last: list[list.length - 1] })).sort((a, b) => b.count - a.count);
+    return [...byKind.entries()].map(([kind, list]) => {
+      const sorted = [...list].sort((a, b) => a - b);
+      const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
+      return {
+        kind,
+        count: list.length,
+        avg: Math.round(list.reduce((a, b) => a + b, 0) / list.length),
+        min: sorted[0],
+        max: sorted[sorted.length - 1],
+        p95,
+        last: list[list.length - 1],
+      };
+    }).sort((a, b) => b.count - a.count);
   },
 };
 function timed(kind, fn) {

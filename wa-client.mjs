@@ -45,7 +45,8 @@ import { detectImageRequest, findImage } from './images.mjs';
 import { createTasteMemory } from './taste.mjs';
 import { createSoundMenu, parseMenuCommand } from './sound-menu.mjs';
 import { createGroupGreeter, buildUpdateNotice, buildWelcomeImage } from './greeter.mjs';
-import { stickerTimings } from './media.mjs';
+import { stickerTimings, formatStickerTime, normalizeFit } from './media.mjs';
+import { performance } from 'node:perf_hooks';
 import { createMemeCatalog } from './memes.mjs';
 import { createAiMemory, parseMemoryCommand, buildProfilePrompt, PROFILE_SYSTEM } from './memory.mjs';
 import { resolveIntervals, resolvePoints, resolveLimits } from './defaults.mjs';
@@ -83,6 +84,23 @@ const FEATURES = {
   anagrama: { module: 'games', aliases: ['anagrama'] },
   parar: { module: 'games', aliases: ['parar', 'desistir'] },
   r: { module: 'games', aliases: ['r', 'resposta', 'resp'] },
+  fcirc: { module: 'multimedia', aliases: ['fcirc', 'fcircular', 'fredonda'] },
+  fcheia: { module: 'multimedia', aliases: ['fcheia', 'fcover', 'ffull'] },
+  fqc: { module: 'multimedia', aliases: ['fqc', 'qc', 'citacao'] },
+  fmeme: { module: 'multimedia', aliases: ['fmeme', 'meme'] },
+  toimg: { module: 'multimedia', aliases: ['toimg', 'parafoto', 'img'] },
+  tempos: { module: 'utilities', aliases: ['tempos', 'tempo', 'latencia'] },
+  novidades: { module: 'core', aliases: ['novidades', 'changelog', 'att'] },
+  status: { module: 'utilities', aliases: ['status', 'info', 'diag'] },
+  atualizar: { module: 'core', aliases: ['atualizar', 'update'] },
+  todos: { module: 'utilities', aliases: ['todos', 'hidetag', 'marcar'] },
+  sorteio: { module: 'games', aliases: ['sorteio', 'sortear'] },
+  enquete: { module: 'utilities', aliases: ['enquete', 'poll'] },
+  dado: { module: 'games', aliases: ['dado', 'dados', 'roll'] },
+  moeda: { module: 'games', aliases: ['moeda', 'caracoroa'] },
+  clima: { module: 'utilities', aliases: ['clima', 'previsao'] },
+  cotacao: { module: 'utilities', aliases: ['cotacao', 'dolar', 'moedas'] },
+  resumo: { module: 'utilities', aliases: ['resumo', 'grupo'] },
 };
 
 // Objetos sem protótipo: um comando chamado "constructor" não pode virar recurso por engano.
@@ -200,6 +218,8 @@ export function createWhatsAppController({
   aiMemory: injectedMemory,
   memeMatcher: injectedMatcher,
   taste: injectedTaste,
+  getStartupReport = () => null,
+  onRequestUpdate = null,
   greeter: injectedGreeter,
   // Mensagens de grupo (boas-vindas, aviso de atualização). `null` desliga tudo (testes).
   groupAnnouncements = true,
@@ -524,27 +544,94 @@ export function createWhatsAppController({
     }
   }
 
-  /** Aviso de atualização: depois que a conexão abre, manda nos grupos (e para o dono) que o bot foi atualizado. */
-  async function announceUpdateIfPending(activeSock) {
-    if (!groupAnnouncements || announcedUpdate) return;
+  let extrasMod = null;
+  let extrasRev = 0;
+  async function loadExtras() {
+    if (!extrasMod) {
+      extrasMod = await import(`./extras.mjs?v=${extrasRev}`);
+    }
+    return extrasMod;
+  }
+  async function reloadExtras() {
+    extrasRev = Date.now();
+    extrasMod = await import(`./extras.mjs?v=${extrasRev}`);
+    return true;
+  }
+
+  function stickerTimeLine(startedAt, buffer, label = '512×512') {
+    const ms = Math.max(1, Math.round(performance.now() - startedAt));
+    const kb = Buffer.isBuffer(buffer) ? Math.max(1, Math.round(buffer.length / 1024)) : null;
+    return { ms, kb, text: `⏱️ Pronta em *${formatStickerTime(ms)}* · ${label}${kb ? ` · ${kb} KB` : ''}` };
+  }
+
+  async function maybeSendStickerTime(activeSock, jid, rawMsg, config, kind, startedAt, buffer, extraNote = '') {
+    const info = stickerTimeLine(startedAt, buffer);
+    stickerTimings.record(kind, info.ms, { kb: info.kb });
+    if (config?.settings?.stickerShowTime === 'ping') return info;
+    const msg = extraNote ? `${info.text} · ${extraNote}` : info.text;
+    await sendSafe(activeSock, jid, { text: msg }, rawMsg).catch(() => {});
+    return info;
+  }
+
+  /** Aviso de atualização: depois que a conexão abre (ou após hot-reload), notifica TODOS nos grupos com @todos (hidetag). */
+  async function announceUpdateIfPending(activeSock, { force = false } = {}) {
+    if (!groupAnnouncements || (!force && announcedUpdate)) return;
+    if (!activeSock) return;
     announcedUpdate = true;
     const pending = await readUpdateNotice();
     if (!pending) return;
     try {
       const config = await Promise.resolve(getConfig());
-      const on = isModuleOn(config, 'core') && (config.commands || []).some(c => c.name === 'avisodeatualizacao' && c.enabled);
+      const updateCfg = config.settings?.update || {};
+      const on = updateCfg.notifyGroups !== false && isModuleOn(config, 'core') && (config.commands || []).some(c => c.name === 'avisodeatualizacao' && c.enabled);
       if (!on) { await clearUpdateNotice(); return; }
-      const text = buildUpdateNotice({ fromVersion: pending.fromVersion, toVersion: pending.toVersion, notes: pending.notes, files: pending.files, botName: config.settings.name, prefix: config.settings.prefix });
-      const targets = [];
-      if (typeof activeSock.groupFetchAllParticipating === 'function') {
-        const all = await activeSock.groupFetchAllParticipating().catch(() => ({}));
-        for (const jid of Object.keys(all || {})) if (/@g\.us$/i.test(jid)) targets.push(jid);
+      const mentionAll = updateCfg.mentionAll !== false;
+      const text = buildUpdateNotice({
+        fromVersion: pending.fromVersion,
+        toVersion: pending.toVersion,
+        notes: pending.notes,
+        highlights: pending.highlights,
+        newCommands: pending.newCommands,
+        files: pending.files,
+        botName: config.settings.name,
+        prefix: config.settings.prefix,
+        mentionAll,
+        hotReload: Boolean(pending.hotReload),
+      });
+      const all = typeof activeSock.groupFetchAllParticipating === 'function'
+        ? await activeSock.groupFetchAllParticipating().catch(() => ({}))
+        : {};
+      const targets = Object.keys(all || {}).filter(jid => /@g\.us$/i.test(jid));
+      if (config.settings?.primaryGroupJid && /@g\.us$/i.test(config.settings.primaryGroupJid) && !targets.includes(config.settings.primaryGroupJid)) {
+        targets.unshift(config.settings.primaryGroupJid);
       }
       const own = normalizeUserId(activeSock.user?.id);
+      const ownBase = String(activeSock.user?.id || '').split('@')[0].split(':')[0];
       let sent = 0;
-      for (const jid of targets.slice(0, 50)) { try { await activeSock.sendMessage(jid, { text }); sent += 1; } catch {} }
-      if (own) { try { await activeSock.sendMessage(own, { text: text + '\n\n_(Enviado para ' + sent + ' grupo(s).)_' }); } catch {} }
-      emitLog('OK', `Aviso de atualização v${pending.toVersion} enviado para ${sent} grupo(s).`);
+      let mentionedTotal = 0;
+      for (const jid of targets.slice(0, 50)) {
+        try {
+          let mentions;
+          if (mentionAll) {
+            const meta = all?.[jid] || (typeof activeSock.groupMetadata === 'function' ? await activeSock.groupMetadata(jid).catch(() => null) : null);
+            const parts = Array.isArray(meta?.participants) ? meta.participants : [];
+            mentions = parts
+              .map(p => p?.id || p?.jid)
+              .filter(id => id && String(id).split('@')[0].split(':')[0] !== ownBase);
+            mentionedTotal += mentions.length;
+          }
+          await activeSock.sendMessage(jid, mentions?.length ? { text, mentions } : { text });
+          sent += 1;
+          // Pausa segura entre grupos para evitar limitação do WhatsApp.
+          await new Promise(r => setTimeout(r, 1200));
+        } catch {}
+      }
+      if (own) {
+        try {
+          await activeSock.sendMessage(own, { text: `${text}\n\n_(Enviado para ${sent} grupo(s)${mentionAll ? ` · ${mentionedTotal} participante(s) notificado(s)` : ''}.)_` });
+        } catch {}
+      }
+      emitLog('OK', `Aviso de atualização v${pending.toVersion} enviado para ${sent} grupo(s) (${mentionedTotal} menções).`);
       state.messagesHandled += sent;
       notifyState();
     } catch (error) {
@@ -1053,10 +1140,11 @@ export function createWhatsAppController({
   }
 
   function fitFor(config) {
-    return { fit: config.settings.stickerFit === 'cover' ? 'cover' : 'contain' };
+    return { fit: normalizeFit(config.settings.stickerFit) };
   }
 
   async function sendNarratedImageSticker(activeSock, jid, rawMsg, { mediaTarget, config, sender, hint, caption, stickerMeta }) {
+    const narStartedAt = performance.now();
     const imgBuffer = await downloadBoundedMedia(activeSock, mediaTarget, 5 * 1024 * 1024);
     const narration = await smartNarration(imgBuffer, { config, sender, hint });
     let opusResult = narration ? await voiceFromLine(narration.line, config, config.settings.smartVoicePreset || 'fun') : null;
@@ -1081,6 +1169,7 @@ export function createWhatsAppController({
 
     const animImg = await makeAnimatedCardFromImage(imgBuffer, caption, { ...stickerMeta, soundSha256: opusResult.sha256Base64 }, fitFor(config));
     await sendNativeSoundSticker(activeSock, jid, { webpBuffer: animImg, opusResult, quoted: rawMsg });
+    await maybeSendStickerTime(activeSock, jid, rawMsg, config, '!fs', narStartedAt, animImg, narrated ? 'narrada IA' : 'som');
     emitLog('BOT', narrated
       ? `Figurinha narrada (${narration.source}): "${narration.line.slice(0, 60)}"`
       : 'Figurinha com som nativo (a partir da foto) enviada!');
@@ -1149,6 +1238,7 @@ export function createWhatsAppController({
   /** Monta e envia a figurinha com um som já decidido. */
   async function deliverMemeSticker(activeSock, jid, rawMsg, { item, media, mediaTarget, config, sender, stickerCaption, stickerMeta, origin, query = '', seen = null, mood = null, method = 'menu' }) {
     const prefix = config.settings.prefix;
+    const memeStartedAt = performance.now();
     const meme = await memes.audioFor(item);
     const opusResult = await encodeOggOpusForSoundSticker(meme.mp3, { ext: meme.ext || 'mp3', maxSeconds: 9.9 });
     if (!opusResult) throw new Error('Não consegui converter o áudio do meme. Confira o FFmpeg no PC.');
@@ -1182,7 +1272,10 @@ export function createWhatsAppController({
     else how = `🎵 ${meme.title} (${opusResult.seconds}s, ${sourceLabel})`;
     const tips = [`${prefix}fsa abre o menu de sons de novo`, `${prefix}fsw texto acha pelo nome`, `responda 👍 ou 👎 para eu aprender o gosto do grupo`];
     if (learned.redo) tips.unshift('anotei que o anterior não agradou');
-    await sendSafe(activeSock, jid, { text: `${how}\n_${tips.join(' · ')}._` }, rawMsg).catch(() => {});
+    const memeTime = stickerTimeLine(memeStartedAt, webpBuffer);
+    stickerTimings.record(origin === 'fsw' ? '!fsw' : '!fsa', memeTime.ms, { kb: memeTime.kb });
+    const timeSuffix = config?.settings?.stickerShowTime === 'ping' ? '' : `\n${memeTime.text}`;
+    await sendSafe(activeSock, jid, { text: `${how}${timeSuffix}\n_${tips.join(' · ')}._` }, rawMsg).catch(() => {});
     state.messagesHandled += 1;
     emitLog('BOT', `Figurinha com som de meme (${origin}${media.isVideo ? '/vídeo' : ''}): ${meme.title} [${meme.source}].`);
     notifyState();
@@ -1449,7 +1542,7 @@ export function createWhatsAppController({
     // Por padrão a figurinha sai limpa, sem texto escrito por cima (ajustável no painel).
     const overlayOn = config.settings.stickerTextOverlay === true;
     // Enquadramento 512×512: 'contain' (inteira, padrão do WhatsApp) ou 'cover' (cheia, recortada).
-    const fitOptions = { fit: config.settings.stickerFit === 'cover' ? 'cover' : 'contain' };
+    const fitOptions = { fit: normalizeFit(config.settings.stickerFit) };
     const stickerMeta = { packName: config.settings.name, author: config.settings.author };
     const requestedCaption = fromNatural ? stickerCaptionFromRequest(extracted.text) : parsed.args;
     const stickerCaption = overlayOn ? requestedCaption : '';
@@ -1637,11 +1730,13 @@ export function createWhatsAppController({
             return;
           }
           if (!(await gate('sticker'))) return;
+          const t0 = performance.now();
           const imgBuffer = await downloadBoundedMedia(activeSock, mediaTarget, 5 * 1024 * 1024);
           const sticker = await makeSticker(imgBuffer, stickerCaption, stickerMeta, fitOptions);
-          await sendSafe(activeSock, jid, { sticker, isAnimated: false }, rawMsg);
+          await sendSafe(activeSock, jid, { sticker, isAnimated: false, width: 512, height: 512 }, rawMsg);
+          const timing = await maybeSendStickerTime(activeSock, jid, rawMsg, config, '!f', t0, sticker, fitOptions.fit);
           state.messagesHandled += 1;
-          emitLog('BOT', 'Figurinha com autoria enviada.');
+          emitLog('BOT', `Figurinha 512×512 enviada em ${formatStickerTime(timing.ms)} (${timing.kb || '?'} KB).`);
           notifyState();
           await rewardMedia(activeSock, jid, rawMsg, sender, 'sticker', config);
           await publishToChannels(activeSock, {
@@ -1669,6 +1764,7 @@ export function createWhatsAppController({
               return;
             }
             if (!(await gate('soundSticker'))) return;
+            const fsStartedAt = performance.now();
             await working('recording');
             const original = await downloadBoundedMedia(activeSock, mediaTarget, FS_VIDEO_MAX_BYTES);
             // Vídeo pesado ou trecho escolhido: recorta um clipe curto antes de montar a figurinha.
@@ -1693,12 +1789,11 @@ export function createWhatsAppController({
               : autoCut ? ` · vídeo${declaredSec ? ' de ' + formatClock(declaredSec) : ' longo'} cortado nos primeiros 10s` : '';
             if (opusResult) {
               await sendNativeSoundSticker(activeSock, jid, { webpBuffer: animated, opusResult, quoted: rawMsg });
-              emitLog('BOT', `Figurinha com som nativo (${opusResult.seconds}s) enviada!${cutNote}`);
+              const timing = await maybeSendStickerTime(activeSock, jid, rawMsg, config, '!fs', fsStartedAt, animated, `som ${opusResult.seconds}s`);
+              emitLog('BOT', `Figurinha com som nativo (${opusResult.seconds}s) enviada em ${formatStickerTime(timing.ms)}!${cutNote}`);
             } else {
-              await sendSafe(activeSock, jid, { sticker: animated, isAnimated: true }, rawMsg);
-              await sendSafe(activeSock, jid, {
-                text: 'Figurinha animada criada! (Esse vídeo estava sem áudio para embutir.)',
-              }, rawMsg);
+              await sendSafe(activeSock, jid, { sticker: animated, isAnimated: true, width: 512, height: 512 }, rawMsg);
+              await maybeSendStickerTime(activeSock, jid, rawMsg, config, '!fs', fsStartedAt, animated, 'vídeo sem áudio');
               emitLog('BOT', `Figurinha animada enviada (vídeo sem faixa de áudio)${cutNote}.`);
             }
             state.messagesHandled += 1;
@@ -1822,6 +1917,7 @@ export function createWhatsAppController({
             return;
           }
           if (!(await gate('soundSticker'))) return;
+          const fstStartedAt = performance.now();
           await working('recording');
           const generateTts = ttsGenerator || textToSpeechMp3;
           const spokenMp3 = await generateTts(parsed.args, {
@@ -1848,8 +1944,9 @@ export function createWhatsAppController({
             stickerBuf = await makeVoiceCardSticker(soundMeta, { seed: parsed.args });
           }
           await sendNativeSoundSticker(activeSock, jid, { webpBuffer: stickerBuf, opusResult, quoted: rawMsg });
+          const fstTiming = await maybeSendStickerTime(activeSock, jid, rawMsg, config, '!fst', fstStartedAt, stickerBuf, `voz ${opusResult.seconds}s`);
           state.messagesHandled += 1;
-          emitLog('BOT', `Figurinha com voz humanizada ("${parsed.args.slice(0, 26)}") enviada!`);
+          emitLog('BOT', `Figurinha com voz humanizada ("${parsed.args.slice(0, 26)}") enviada em ${formatStickerTime(fstTiming.ms)}!`);
           notifyState();
           await rewardMedia(activeSock, jid, rawMsg, sender, 'soundSticker', config);
           await publishToChannels(activeSock, {
@@ -1871,15 +1968,17 @@ export function createWhatsAppController({
             return;
           }
           if (!(await gate('soundSticker'))) return;
+          const t0 = performance.now();
           const videoBuffer = await downloadBoundedMedia(activeSock, mediaTarget, 15 * 1024 * 1024);
           const animated = await makeAnimatedSticker(videoBuffer, stickerMeta, { maxSeconds: 10, ...fitOptions });
-          await sendSafe(activeSock, jid, { sticker: animated, isAnimated: true }, rawMsg);
+          await sendSafe(activeSock, jid, { sticker: animated, isAnimated: true, width: 512, height: 512 }, rawMsg);
           const extractedAudio = await extractVideoAudio(videoBuffer, { maxSeconds: 10 }).catch(() => null);
           if (extractedAudio) {
             await sendSafe(activeSock, jid, { audio: extractedAudio, mimetype: 'audio/mpeg', ptt: false }, rawMsg);
           }
+          const timing = await maybeSendStickerTime(activeSock, jid, rawMsg, config, '!a', t0, animated, 'animada');
           state.messagesHandled += 1;
-          emitLog('BOT', extractedAudio ? 'Figurinha animada + som do vídeo enviados.' : 'Figurinha animada enviada.');
+          emitLog('BOT', `Figurinha animada 512×512 enviada em ${formatStickerTime(timing.ms)}.`);
           notifyState();
           await rewardMedia(activeSock, jid, rawMsg, sender, 'animated', config);
           await publishToChannels(activeSock, {
@@ -1889,6 +1988,165 @@ export function createWhatsAppController({
             jid,
             sendContent: async targetJid => activeSock.sendMessage(targetJid, { sticker: animated, isAnimated: true }),
           });
+          return;
+        }
+      }
+
+      // ───────── Novos comandos v3.0.0 (hot-reload via extras.mjs) ─────────
+      if (['fcirc', 'fcheia', 'fqc', 'fmeme', 'toimg', 'tempos', 'novidades', 'status', 'atualizar', 'todos', 'sorteio', 'enquete', 'dado', 'moeda', 'clima', 'cotacao', 'resumo'].includes(featureName)) {
+        const extras = await loadExtras();
+        const cachedMedia = recentMediaByJid.get(jid);
+        const mediaTarget = extracted.mediaTarget || (cachedMedia && Date.now() - cachedMedia.at < liveIntervals.mediaWindow * 1000 ? cachedMedia : null);
+        const pfx = config.settings.prefix || '!';
+        const isGroup = /@g\.us$/i.test(jid);
+        const quotedCtx = extractMessageContent(rawMsg?.message)?.extendedTextMessage?.contextInfo;
+        const quotedMsg = quotedCtx?.quotedMessage;
+
+        if (featureName === 'fcirc' || featureName === 'fcheia' || featureName === 'fmeme') {
+          if (mediaTarget?.kind !== 'image') {
+            await sendSafe(activeSock, jid, { text: `Envie ou responda a uma foto com *${pfx}${featureName}*${featureName === 'fmeme' ? ' topo | baixo' : ''}.` }, rawMsg);
+            return;
+          }
+          if (featureName === 'fmeme' && !parsed.args.trim()) {
+            await sendSafe(activeSock, jid, { text: `Escreva o texto do meme: *${pfx}fmeme texto de cima | texto de baixo*` }, rawMsg);
+            return;
+          }
+          if (!(await gate('sticker'))) return;
+          const t0 = performance.now();
+          const img = await downloadBoundedMedia(activeSock, mediaTarget, 5 * 1024 * 1024);
+          const sticker = featureName === 'fcirc'
+            ? await extras.makeCircleSticker(img, stickerMeta)
+            : featureName === 'fcheia'
+              ? await makeSticker(img, stickerCaption, stickerMeta, { fit: 'cover' })
+              : await extras.makeMemeSticker(img, parsed.args, stickerMeta);
+          await sendSafe(activeSock, jid, { sticker, isAnimated: false, width: 512, height: 512 }, rawMsg);
+          await maybeSendStickerTime(activeSock, jid, rawMsg, config, `${pfx}${featureName}`, t0, sticker);
+          state.messagesHandled += 1;
+          notifyState();
+          await rewardMedia(activeSock, jid, rawMsg, sender, 'sticker', config);
+          return;
+        }
+        if (featureName === 'fqc') {
+          const quotedText = quotedMsg?.conversation || quotedMsg?.extendedTextMessage?.text || '';
+          const quoteText = parsed.args.trim() || quotedText.trim();
+          if (!quoteText) {
+            await sendSafe(activeSock, jid, { text: `Responda a uma mensagem ou digite *${pfx}fqc sua frase aqui*.` }, rawMsg);
+            return;
+          }
+          if (!(await gate('sticker'))) return;
+          const t0 = performance.now();
+          const sticker = await extras.makeQuoteSticker({ text: quoteText, authorName: sender.name || 'Membro', botName: config.settings.name }, stickerMeta);
+          await sendSafe(activeSock, jid, { sticker, isAnimated: false, width: 512, height: 512 }, rawMsg);
+          await maybeSendStickerTime(activeSock, jid, rawMsg, config, `${pfx}fqc`, t0, sticker);
+          state.messagesHandled += 1;
+          notifyState();
+          await rewardMedia(activeSock, jid, rawMsg, sender, 'sticker', config);
+          return;
+        }
+        if (featureName === 'toimg') {
+          if (!quotedMsg?.stickerMessage || quotedMsg.stickerMessage.isAnimated) {
+            await sendSafe(activeSock, jid, { text: `Responda a uma *figurinha estática* com *${pfx}toimg* para converter em PNG.` }, rawMsg);
+            return;
+          }
+          const fakeMsg = { key: { remoteJid: jid, id: quotedCtx.stanzaId, participant: quotedCtx.participant }, message: { stickerMessage: quotedMsg.stickerMessage } };
+          const buf = await downloadMediaMessage(fakeMsg, 'buffer', {}, { logger: silentLogger, reuploadRequest: activeSock.updateMediaMessage });
+          const png = await extras.stickerToPng(buf);
+          await sendSafe(activeSock, jid, { image: png, caption: `🖼️ Convertida para PNG (512×512) · ${config.settings.name}` }, rawMsg);
+          state.messagesHandled += 1;
+          notifyState();
+          return;
+        }
+        if (featureName === 'tempos') {
+          await sendSafe(activeSock, jid, { text: extras.formatTimingsReport(stickerTimings, pfx) }, rawMsg);
+          state.messagesHandled += 1;
+          return;
+        }
+        if (featureName === 'novidades') {
+          await sendSafe(activeSock, jid, { text: await extras.readChangelogText({ prefix: pfx, botName: config.settings.name }) }, rawMsg);
+          state.messagesHandled += 1;
+          return;
+        }
+        if (featureName === 'status') {
+          const boot = getStartupReport?.() || {};
+          const ramMb = Math.round(process.memoryUsage().rss / 1024 / 1024);
+          const up = config.settings?.update || {};
+          const txt = [
+            `🩺 *Status — ${config.settings.name} v${config.version || '3.0.0'}*`,
+            `• Uptime: *${extras.formatUptime(process.uptime())}* · RAM: *${ramMb} MB*`,
+            `• Node: *${process.version}* · Sharp: *${boot.tools?.sharp || 'ok'}*`,
+            `• FFmpeg: *${boot.tools?.ffmpeg || 'checando'}* · yt-dlp: *${boot.tools?.ytdlp || 'checando'}*`,
+            `• Figurinhas: padrão *512×512* (${fitOptions.fit}) · tempo: *${config.settings.stickerShowTime || 'always'}*`,
+            `• GitHub: *${up.repo || 'andreiby1245-del/attbot'}* (${up.branch || 'main'}) · auto: *${up.auto !== false ? 'ligado' : 'manual'}*`,
+            `• Sessão: *protegida* (sessao-whatsapp/) · @todos em updates: *${up.mentionAll !== false ? 'sim' : 'não'}*`,
+          ].join('\n');
+          await sendSafe(activeSock, jid, { text: txt }, rawMsg);
+          state.messagesHandled += 1;
+          return;
+        }
+        if (featureName === 'atualizar') {
+          const isOwner = Boolean(rawMsg?.key?.fromMe) || normalizeUserId(sender.id) === normalizeUserId(activeSock.user?.id);
+          if (!isOwner && !(isGroup && await isGroupAdmin(activeSock, jid, sender.id).catch(() => false))) {
+            await sendSafe(activeSock, jid, { text: '🔒 Apenas o dono do bot ou administradores podem acionar a atualização.' }, rawMsg);
+            return;
+          }
+          if (typeof onRequestUpdate !== 'function') {
+            await sendSafe(activeSock, jid, { text: 'Use a aba Atualizações do painel para importar novas versões.' }, rawMsg);
+            return;
+          }
+          await sendSafe(activeSock, jid, { text: '🔄 Consultando o GitHub (*andreiby1245-del/attbot*) sem derrubar a sessão…' }, rawMsg);
+          const res = await onRequestUpdate();
+          await sendSafe(activeSock, jid, {
+            text: res.updated
+              ? `✅ Atualização para *v${res.version}* importada (${res.files?.length || 0} arquivo(s))! ${res.restarting ? 'Reconectando em segundos sem novo QR e avisando o grupo…' : 'Aplicada ao vivo (hot-reload)!'}`
+              : `ℹ️ ${res.message}`,
+          }, rawMsg);
+          return;
+        }
+        if (featureName === 'todos') {
+          if (!isGroup) { await sendSafe(activeSock, jid, { text: 'Este comando só funciona em grupos.' }, rawMsg); return; }
+          const meta = await activeSock.groupMetadata(jid);
+          const admin = Boolean(rawMsg?.key?.fromMe) || (meta.participants || []).some(p => p.id === sender.id && (p.admin === 'admin' || p.admin === 'superadmin'));
+          if (!admin) { await sendSafe(activeSock, jid, { text: '🔒 Só administradores do grupo podem usar *' + pfx + 'todos*.' }, rawMsg); return; }
+          const mentions = (meta.participants || []).map(p => p.id).filter(Boolean);
+          const notice = parsed.args.trim() || 'Atenção, pessoal!';
+          await activeSock.sendMessage(jid, { text: `📣 *Aviso para todos (${mentions.length}):*\n\n${notice}`, mentions });
+          state.messagesHandled += 1;
+          return;
+        }
+        if (featureName === 'sorteio') {
+          if (parsed.args.trim()) {
+            const opts = parsed.args.split(/[,|;]/).map(s => s.trim()).filter(Boolean);
+            if (opts.length < 2) { await sendSafe(activeSock, jid, { text: `Separe pelo menos 2 opções por vírgula: *${pfx}sorteio pizza, lanche*` }, rawMsg); return; }
+            const winner = opts[Math.floor(Math.random() * opts.length)];
+            await sendSafe(activeSock, jid, { text: `🎟️ *Sorteio!* Entre ${opts.length} opções, saiu:\n\n🏆 *${winner}*` }, rawMsg);
+            return;
+          }
+          if (!isGroup) { await sendSafe(activeSock, jid, { text: `Use *${pfx}sorteio item 1, item 2*.` }, rawMsg); return; }
+          const meta = await activeSock.groupMetadata(jid);
+          const list = (meta.participants || []).map(p => p.id).filter(Boolean);
+          const pick = list[Math.floor(Math.random() * list.length)];
+          const tag = String(pick || '').split('@')[0];
+          await activeSock.sendMessage(jid, { text: `🎟️ *Sorteio do grupo!*\n🏆 Parabéns, @${tag}!`, mentions: pick ? [pick] : undefined });
+          return;
+        }
+        if (featureName === 'enquete') {
+          const parts = parsed.args.split('|').map(s => s.trim()).filter(Boolean);
+          if (parts.length < 3) { await sendSafe(activeSock, jid, { text: `Use *${pfx}enquete Pergunta? | Opção 1 | Opção 2*` }, rawMsg); return; }
+          await activeSock.sendMessage(jid, { poll: { name: parts[0].slice(0, 200), values: parts.slice(1, 13), selectableCount: 1 } });
+          return;
+        }
+        if (featureName === 'dado') { await sendSafe(activeSock, jid, { text: extras.rollDice(parsed.args) }, rawMsg); return; }
+        if (featureName === 'moeda') { await sendSafe(activeSock, jid, { text: extras.flipCoin() }, rawMsg); return; }
+        if (featureName === 'clima') { await sendSafe(activeSock, jid, { text: await extras.fetchWeatherText(parsed.args) }, rawMsg); return; }
+        if (featureName === 'cotacao') { await sendSafe(activeSock, jid, { text: await extras.fetchQuotesText() }, rawMsg); return; }
+        if (featureName === 'resumo') {
+          if (!isGroup) { await sendSafe(activeSock, jid, { text: 'Use este comando dentro de um grupo.' }, rawMsg); return; }
+          const meta = await activeSock.groupMetadata(jid);
+          const parts = meta.participants || [];
+          const admins = parts.filter(p => p.admin === 'admin' || p.admin === 'superadmin').length;
+          const top = store.leaderboard({ chatId: jid, limit: 3 });
+          const topLines = top.length ? top.map((r, i) => `  ${i + 1}. ${r.name || 'Membro'} — ${r.points} pts`).join('\n') : '  _Ainda sem pontos registrados._';
+          await sendSafe(activeSock, jid, { text: `📑 *Resumo — ${meta.subject || 'Grupo'}*\n• Membros: *${parts.length}* (${admins} admins)\n• Bot: *${config.settings.name} v${config.version || '3.0.0'}*\n• Top 3 do ranking:\n${topLines}` }, rawMsg);
           return;
         }
       }
@@ -2212,5 +2470,7 @@ export function createWhatsAppController({
     getMemes: () => memes,
     getAiMemory: () => aiMemory,
     getTaste: () => taste,
+    reloadExtras,
+    announceUpdateNow: () => announceUpdateIfPending(sock, { force: true }),
   };
 }

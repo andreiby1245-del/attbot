@@ -11,7 +11,8 @@ import { createWhatsAppController } from './wa-client.mjs';
 import { normalizeChannelEntry } from './channel.mjs';
 import { runAiAssistant, summarizeForWhatsApp } from './ai.mjs';
 import { searchWebResults } from './search.mjs';
-import { textToSpeechMp3 } from './media.mjs';
+import { textToSpeechMp3, stickerTimings } from './media.mjs';
+import { runStartupRoutines } from './startup.mjs';
 import { createDataStore, LEVELS } from './store.mjs';
 import { createUpdater, describeSource, RESTART_CODE, RESTART_INSTALL_CODE } from './updater.mjs';
 import { migrateConfig, resolveIntervals, resolvePoints, resolveLimits, resolveUpdate, VOICE_PRESET_IDS, POINTS_NOTIFY_MODES } from './defaults.mjs';
@@ -25,6 +26,8 @@ const panelExtraPath = join(baseDir, 'panel-extra.js');
 const panelExtraCssPath = join(baseDir, 'panel-extra.css');
 const panelPlusPath = join(baseDir, 'panel-plus.js');
 const panelPlusCssPath = join(baseDir, 'panel-plus.css');
+const panelV3CssPath = join(baseDir, 'panel-v3.css');
+const panelV3JsPath = join(baseDir, 'panel-v3.js');
 const dataDir = join(baseDir, 'dados');
 const supervised = process.env.BMAX_SUPERVISED === '1';
 const bootId = randomUUID();
@@ -83,7 +86,8 @@ if (process.argv.includes('--console')) {
     onLog: entry => pushLog(entry),
   });
   await updater.init();
-  const appVersion = (await updater.localVersion()) || '2.2.0';
+  const appVersion = (await updater.localVersion()) || '3.0.0';
+  let startupReport = null;
   localLogs.push({ id: 'boot-3', at: new Date().toISOString(), level: 'INFO', text: `Versão ${appVersion} · atualizações pelo painel ${supervised ? 'ativas (sem fechar o bot)' : 'disponíveis'}.` });
   if (migration.added.length) {
     localLogs.push({ id: 'boot-4', at: new Date().toISOString(), level: 'OK', text: `Novidades ativadas: ${migration.added.join(', ')}.` });
@@ -174,10 +178,22 @@ if (process.argv.includes('--console')) {
     const result = await updater.apply();
     let restarting = false;
     if (result.applied > 0) {
-      // Deixa o aviso para a próxima conexão: o núcleo vai reiniciar e o WhatsApp reconecta.
+      // Lê novidades.json (se existir) para enviar changelog completo a todos os participantes do grupo.
+      let changelog = null;
+      try { changelog = JSON.parse(await readFile(join(baseDir, 'novidades.json'), 'utf8')); } catch {}
+      const noticePayload = {
+        fromVersion: result.fromVersion || appVersion,
+        toVersion: result.version,
+        notes: updater.status().notes || changelog?.summary || null,
+        highlights: Array.isArray(changelog?.highlights) && changelog.version === result.version ? changelog.highlights : null,
+        newCommands: Array.isArray(changelog?.newCommands) && changelog.version === result.version ? changelog.newCommands : null,
+        files: result.files || [],
+        hotReload: !result.restart,
+        at: new Date().toISOString(),
+      };
       try {
         await mkdir(dataDir, { recursive: true });
-        await writeFile(join(dataDir, 'aviso-atualizacao.json'), JSON.stringify({ fromVersion: result.fromVersion || appVersion, toVersion: result.version, notes: updater.status().notes || null, files: result.files || [], at: new Date().toISOString() }, null, 2), 'utf8');
+        await writeFile(join(dataDir, 'aviso-atualizacao.json'), JSON.stringify(noticePayload, null, 2), 'utf8');
       } catch (error) {
         pushLog({ level: 'WARN', text: 'Não consegui preparar o aviso de atualização para os grupos: ' + String(error?.message || error).slice(0, 100) });
       }
@@ -185,8 +201,13 @@ if (process.argv.includes('--console')) {
       if (result.restart) {
         restarting = requestRestart(result.needsInstall ? RESTART_INSTALL_CODE : RESTART_CODE);
         pushLog(restarting
-          ? { level: 'INFO', text: 'Reiniciando o núcleo sozinho para carregar a nova versão (o WhatsApp reconecta em segundos)...' }
+          ? { level: 'INFO', text: 'Reiniciando o núcleo com sessão protegida (sessao-whatsapp/ intacta, sem novo QR)...' }
           : { level: 'WARN', text: 'Arquivos atualizados. O bot foi aberto sem o supervisor: feche e abra uma vez para concluir.' });
+      } else {
+        // Hot-reload: recarrega extras.mjs e avisa os grupos sem desconectar o WhatsApp!
+        pushLog({ level: 'OK', text: 'Hot-reload concluído sem derrubar a conexão do WhatsApp!' });
+        if (typeof controller.reloadExtras === 'function') await controller.reloadExtras().catch(() => {});
+        if (typeof controller.announceUpdateNow === 'function') void controller.announceUpdateNow().catch(() => {});
       }
     }
     return { ...result, supervised, restarting };
@@ -260,6 +281,13 @@ if (process.argv.includes('--console')) {
     authDir: join(baseDir, 'sessao-whatsapp'),
     store,
     getConfig: async () => ({ ...(await loadConfig().catch(() => initialConfig)), version: appVersion }),
+    getStartupReport: () => startupReport,
+    onRequestUpdate: async () => {
+      const check = await updater.check();
+      if (!check.available) return { updated: false, version: appVersion, message: check.lastError || `Já estamos na versão mais recente (v${appVersion}).` };
+      const applied = await applyUpdate('via comando !atualizar');
+      return { updated: applied.applied > 0, version: applied.version, files: applied.files, restarting: applied.restarting };
+    },
     onLog(entry) {
       pushLog(entry);
       const time = new Date(entry.at).toLocaleTimeString('pt-BR', { hour12: false });
@@ -385,6 +413,33 @@ if (process.argv.includes('--console')) {
       if (req.method === 'GET' && url.pathname === '/panel-plus.css') {
         res.writeHead(200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'no-store' });
         res.end(await readFile(panelPlusCssPath, 'utf8'));
+        return;
+      }
+      if (req.method === 'GET' && url.pathname === '/panel-v3.css') {
+        res.writeHead(200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(await readFile(panelV3CssPath, 'utf8'));
+        return;
+      }
+      if (req.method === 'GET' && url.pathname === '/panel-v3.js') {
+        res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(await readFile(panelV3JsPath, 'utf8'));
+        return;
+      }
+      if (req.method === 'GET' && url.pathname === '/v3/telemetry') {
+        const cfg = await loadConfig().catch(() => lastGoodConfig);
+        const up = resolveUpdate(cfg.settings);
+        sendJson(200, {
+          version: appVersion,
+          repo: up.repo,
+          branch: up.branch,
+          autoUpdate: up.auto,
+          mentionAll: up.mentionAll,
+          stickerFit: cfg.settings.stickerFit || 'contain',
+          stickerShowTime: cfg.settings.stickerShowTime || 'always',
+          timings: stickerTimings.summary(),
+          recentTimings: stickerTimings.recent(20),
+          startup: startupReport,
+        });
         return;
       }
       if (req.method === 'GET' && url.pathname === '/api/plus') {
@@ -761,6 +816,13 @@ if (process.argv.includes('--console')) {
     if (healthy.unref) healthy.unref();
     const firstCheck = setTimeout(() => void runUpdateCheck(), 6_000);
     if (firstCheck.unref) firstCheck.unref();
+    void runStartupRoutines({
+      baseDir,
+      dataDir,
+      settings: initialConfig.settings,
+      onLog: entry => pushLog(entry),
+      loadTimings: () => stickerTimings.bindFile(join(dataDir, 'tempos-figurinhas.json')),
+    }).then(report => { startupReport = report; scheduleBroadcast(); }).catch(() => {});
     scheduleUpdateChecks();
     void controller.connect().catch(err => {
       console.error('Falha ao iniciar conexão com WhatsApp Web:', String(err?.message || err));

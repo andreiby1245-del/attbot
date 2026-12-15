@@ -30,6 +30,24 @@ export const BUILTIN_COMMANDS = [
   { id: 'anagrama', name: 'anagrama', module: 'games', enabled: true, description: 'Descubra a palavra com as letras embaralhadas.', response: 'Use {{prefixo}}anagrama facil, {{prefixo}}anagrama medio ou {{prefixo}}anagrama dificil no WhatsApp.' },
   { id: 'parar', name: 'parar', module: 'games', enabled: true, description: 'Encerra o jogo em andamento na conversa.', response: 'Envie {{prefixo}}parar no WhatsApp para encerrar o jogo em andamento.' },
   { id: 'r', name: 'r', module: 'games', enabled: true, description: 'Responde ao jogo em andamento (letra, número ou palavra).', response: 'Use {{prefixo}}r seguido da resposta do jogo. Ex.: {{prefixo}}r b' },
+  // Novos comandos v3.0.0
+  { id: 'fcirc', name: 'fcirc', module: 'multimedia', enabled: true, description: 'Cria figurinha circular 512×512 com borda suave e tempo de geração.', response: 'Envie ou responda a uma foto com {{prefixo}}fcirc para criar uma figurinha redonda 512×512.' },
+  { id: 'fcheia', name: 'fcheia', module: 'multimedia', enabled: true, description: 'Cria figurinha 512×512 cheia (sem bordas, foco inteligente).', response: 'Envie ou responda a uma foto com {{prefixo}}fcheia para preencher todo o quadro 512×512.' },
+  { id: 'fqc', name: 'fqc', module: 'multimedia', enabled: true, description: 'Transforma uma frase ou mensagem respondida em figurinha de citação 512×512.', response: 'Responda a uma mensagem ou use {{prefixo}}fqc sua frase aqui.' },
+  { id: 'fmeme', name: 'fmeme', module: 'multimedia', enabled: true, description: 'Cria figurinha estilo meme 512×512 (topo | baixo).', response: 'Envie ou responda a uma foto com {{prefixo}}fmeme texto de cima | texto de baixo.' },
+  { id: 'toimg', name: 'toimg', module: 'multimedia', enabled: true, description: 'Converte uma figurinha estática respondida em imagem PNG.', response: 'Responda a uma figurinha com {{prefixo}}toimg para receber a imagem PNG.' },
+  { id: 'tempos', name: 'tempos', module: 'utilities', enabled: true, description: 'Mostra o tempo de geração de cada tipo de figurinha (média, mín, máx e últimas).', response: 'Envie {{prefixo}}tempos no WhatsApp para ver o relatório de velocidade das figurinhas.' },
+  { id: 'novidades', name: 'novidades', module: 'core', enabled: true, description: 'Exibe tudo o que mudou na última atualização do bot.', response: 'Envie {{prefixo}}novidades para conferir as melhorias da versão atual.' },
+  { id: 'status', name: 'status', module: 'utilities', enabled: true, description: 'Diagnóstico ao vivo: versão, uptime, RAM, FFmpeg, yt-dlp e sincronização GitHub.', response: 'Envie {{prefixo}}status no WhatsApp para ver a saúde completa do bot.' },
+  { id: 'atualizar', name: 'atualizar', module: 'core', enabled: true, description: 'Verifica e importa atualizações do GitHub sem perder a conexão (só dono/admin).', response: 'Envie {{prefixo}}atualizar para checar novidades no GitHub e atualizar sem reescanear QR.' },
+  { id: 'todos', name: 'todos', module: 'utilities', enabled: true, description: 'Notifica todos os membros do grupo com menção limpa (só admins).', response: 'Use {{prefixo}}todos seu aviso aqui dentro de um grupo (apenas administradores).' },
+  { id: 'sorteio', name: 'sorteio', module: 'games', enabled: true, description: 'Sorteia um item da lista ou um participante do grupo.', response: 'Use {{prefixo}}sorteio opção 1, opção 2 (ou só {{prefixo}}sorteio no grupo para sortear alguém).' },
+  { id: 'enquete', name: 'enquete', module: 'utilities', enabled: true, description: 'Cria uma enquete nativa do WhatsApp (Pergunta | Opção 1 | Opção 2).', response: 'Use {{prefixo}}enquete Qual filme? | Ação | Comédia | Terror' },
+  { id: 'dado', name: 'dado', module: 'games', enabled: true, description: 'Rola um ou mais dados (ex.: !dado, !dado 2d20, !dado 100).', response: 'Use {{prefixo}}dado ou {{prefixo}}dado 2d20.' },
+  { id: 'moeda', name: 'moeda', module: 'games', enabled: true, description: 'Joga cara ou coroa instantâneo.', response: 'Use {{prefixo}}moeda para girar a moeda.' },
+  { id: 'clima', name: 'clima', module: 'utilities', enabled: true, description: 'Consulta a previsão do tempo atual de qualquer cidade.', response: 'Use {{prefixo}}clima São Paulo.' },
+  { id: 'cotacao', name: 'cotacao', module: 'utilities', enabled: true, description: 'Mostra a cotação atual do Dólar, Euro e Bitcoin em reais.', response: 'Use {{prefixo}}cotacao para ver USD, EUR e BTC em BRL.' },
+  { id: 'resumo', name: 'resumo', module: 'utilities', enabled: true, description: 'Resumo do grupo: membros, admins, top 3 do ranking e figurinhas.', response: 'Envie {{prefixo}}resumo em um grupo para ver o painel rápido.' },
 ];
 
 export const DEFAULT_INTERVALS = {
@@ -86,12 +104,24 @@ const LIMIT_BOUNDS = { aiDaily: [0, 1000], visionDaily: [0, 1000] };
 
 export const DEFAULT_UPDATE = {
   source: 'github',
-  repo: 'andreiby1245-del/meurepositoriob',
+  repo: 'andreiby1245-del/attbot',
   branch: 'main',
-  path: 'bmax-2.0',
+  path: '',
   url: '',
-  auto: false,
-  checkMinutes: 15,
+  auto: true,
+  checkMinutes: 10,
+  notifyGroups: true,
+  mentionAll: true,
+};
+
+export const DEFAULT_STARTUP = {
+  sessionGuard: true,
+  tempCleanup: true,
+  depsProbe: true,
+  stickerWarmup: true,
+  memeCachePrune: true,
+  npmAuditCheck: true,
+  ownerBootPing: false,
 };
 
 export const VOICE_PRESET_IDS = ['natural', 'warm', 'bright', 'calm', 'fun'];
@@ -190,14 +220,22 @@ export function resolveUpdate(settings = {}) {
     return clean || fallback;
   };
   const minutes = Number(raw.checkMinutes);
+  // Migração automática do repositório padrão antigo para andreiby1245-del/attbot (raiz).
+  const isLegacyDefault = raw.repo === 'andreiby1245-del/meurepositoriob' && (raw.path === 'bmax-2.0' || !raw.path);
+  const resolvedRepo = isLegacyDefault ? DEFAULT_UPDATE.repo : text(raw.repo, DEFAULT_UPDATE.repo, 140);
+  const resolvedPath = isLegacyDefault
+    ? ''
+    : (typeof raw.path === 'string' ? raw.path.trim().replace(/^\/+|\/+$/g, '').slice(0, 120) : DEFAULT_UPDATE.path);
   return {
     source: raw.source === 'url' ? 'url' : 'github',
-    repo: text(raw.repo, DEFAULT_UPDATE.repo, 140),
+    repo: resolvedRepo,
     branch: text(raw.branch, DEFAULT_UPDATE.branch, 80),
-    path: typeof raw.path === 'string' ? raw.path.trim().replace(/^\/+|\/+$/g, '').slice(0, 120) : DEFAULT_UPDATE.path,
+    path: resolvedPath,
     url: typeof raw.url === 'string' ? raw.url.trim().slice(0, 300) : '',
-    auto: raw.auto === true,
+    auto: raw.auto === undefined ? DEFAULT_UPDATE.auto : (isLegacyDefault ? true : raw.auto === true),
     checkMinutes: Number.isFinite(minutes) ? Math.min(720, Math.max(5, Math.round(minutes))) : DEFAULT_UPDATE.checkMinutes,
+    notifyGroups: raw.notifyGroups !== false,
+    mentionAll: raw.mentionAll !== false,
   };
 }
 
@@ -249,6 +287,9 @@ export function migrateConfig(input) {
   setDefault('smartVoicePreset', 'fun');
   setDefault('stickerTextOverlay', false);
   setDefault('stickerFit', 'contain');
+  setDefault('stickerShowTime', 'always'); // 'always' | 'ping'
+  setDefault('stickerForceStandard', true);
+  setDefault('startup', { ...DEFAULT_STARTUP });
   setDefault('welcomeImage', true);
   setDefault('pointsNotify', 'smart');
   // Só comandos: nada fora do padrão "prefixo + comando ativo" aciona o bot.
