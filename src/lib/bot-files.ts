@@ -17,13 +17,13 @@ export interface BotFileEntry {
   hotReloadable: boolean;
   isNewInV3: boolean;
   isModifiedInV3: boolean;
+  touchedInV31: boolean;
 }
 
 export const NEW_IN_V3 = new Set([
   "novidades.json",
   "startup.mjs",
   "extras.mjs",
-  "lembretes.mjs",
   "panel-v3.css",
   "panel-v3.js",
 ]);
@@ -38,6 +38,24 @@ export const MODIFIED_IN_V3 = new Set([
   "nucleo.mjs",
   "wa-client.mjs",
   "panel.html",
+  "README.md",
+]);
+
+// Arquivos tocados na v3.1.0 (evolução sobre a v3.0.0, ainda à frente do GitHub 2.8.1)
+export const TOUCHED_IN_V31 = new Set([
+  "package.json",
+  "novidades.json",
+  "defaults.mjs",
+  "menu.mjs",
+  "extras.mjs",
+  "startup.mjs",
+  "wa-client.mjs",
+  "nucleo.mjs",
+  "updater.mjs",
+  "greeter.mjs",
+  "media.mjs",
+  "panel-v3.css",
+  "panel-v3.js",
   "README.md",
 ]);
 
@@ -74,6 +92,7 @@ export async function listBotPackageFiles(includeLaunchers = false): Promise<Bot
       hotReloadable: isHotReloadableFile(name),
       isNewInV3: NEW_IN_V3.has(name),
       isModifiedInV3: MODIFIED_IN_V3.has(name),
+      touchedInV31: TOUCHED_IN_V31.has(name),
     });
   }
   return entries;

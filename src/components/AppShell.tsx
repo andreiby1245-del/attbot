@@ -63,7 +63,7 @@ const NAV_ITEMS: Array<{
     id: "commands",
     label: "Comandos & Boot",
     title: "Comandos & Inicialização",
-    subtitle: "31 novos comandos (v3.0 + v3.1), catálogo original preservado e rotinas de boot",
+    subtitle: "17 novos comandos v3.0.0, catálogo original preservado e rotinas de boot",
     icon: TerminalSquare,
   },
   {
@@ -236,10 +236,7 @@ export function AppShell() {
                 {data?.settings.botName ?? "Bmax 2.0"}
               </span>
               <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-300 ring-1 ring-emerald-500/25">
-                v{data?.settings.currentVersion ?? "3.1.0"}
-              </span>
-              <span className="rounded-md bg-sky-400/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-sky-300 ring-1 ring-sky-400/25">
-                Studio
+                v{data?.settings.currentVersion ?? "3.0.0"}
               </span>
             </div>
             <p className="text-[11px] text-slate-400">por {data?.settings.author ?? "Andrey"} · attbot</p>
@@ -344,7 +341,7 @@ export function AppShell() {
 
       {/* Main content */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="topbar-surface sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b px-4 backdrop-blur-md sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-slate-200/80 bg-[#F5F7F6]/90 px-4 backdrop-blur-md sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
@@ -449,7 +446,6 @@ export function AppShell() {
               commands={data.commands}
               routines={data.routines}
               prefix={data.settings.prefix}
-              version={data.settings.currentVersion}
               onRefresh={loadOverview}
               onToast={pushToast}
             />

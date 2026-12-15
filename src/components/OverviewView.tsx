@@ -51,23 +51,6 @@ export function OverviewView({
 
   return (
     <div className="animate-view space-y-6">
-      {/* Ribbon de novidades da versão */}
-      <div className="card-surface flex flex-wrap items-center gap-3 !border-emerald-400/25 px-4 py-3">
-        <Badge tone="emerald">
-          <Sparkles className="h-3 w-3" />
-          NOVO · v{changelog.version}
-        </Badge>
-        <p className="min-w-0 flex-1 truncate text-xs text-slate-600">{changelog.title}</p>
-        <button
-          type="button"
-          onClick={() => onNavigate("commands")}
-          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-400/10 px-3 py-1.5 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-400/25 transition hover:bg-emerald-400/20"
-        >
-          +{changelog.newCommands.length} comandos
-          <ArrowRight className="h-3.5 w-3.5" />
-        </button>
-      </div>
-
       {/* 4 KPI cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <button

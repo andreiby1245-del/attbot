@@ -33,7 +33,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="pt-BR" className={`${plusJakarta.variable} ${jetbrainsMono.variable} ${notoEmoji.variable}`}>
-      <body className="app-body min-h-screen overflow-x-clip font-sans antialiased selection:bg-emerald-300/30 selection:text-emerald-100">
+      <body className="min-h-screen overflow-x-clip bg-[#F5F7F6] font-sans text-slate-900 antialiased selection:bg-emerald-200 selection:text-emerald-950">
         {children}
       </body>
     </html>

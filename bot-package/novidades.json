@@ -1,0 +1,30 @@
+{
+  "version": "3.1.0",
+  "previousVersion": "3.0.0",
+  "releasedAt": "2026-12-16",
+  "repo": "andreiby1245-del/attbot",
+  "branch": "main",
+  "title": "Bmax 2.0 v3.1.0 — Novo Painel Local, 8 Comandos Novos, Filtros 512×512, Lembretes & Boot em 12 Etapas",
+  "summary": "Evolução direta da v3.0.0 mantendo 100% da infraestrutura (main.mjs + nucleo.mjs + sessao-whatsapp protegida): painel local redesenhado com telemetria integrada e banner de atualização, 8 novos comandos com hot-reload, filtros artísticos 512×512, lembretes agendados, QR Code, calculadora, tradutor e boot otimizado em 12 rotinas rápidas com atualização contínua pelo GitHub.",
+  "highlights": [
+    "🎨 Painel local redesenhado (panel-v3.css/js v3.1): barra de telemetria agora integrada dentro do conteúdo (não mais acima da sidebar), 6 KPIs (versão, tempo médio, boot 12/12, sessão, update, sons), banner pulsante quando há atualização, sparkline das últimas figurinhas, ações rápidas (Verificar/Importar/Rollback/Copiar /api/update) e tema escuro sofisticado compatível com panel.html original.",
+    "⚡ Boot otimizado em 12 rotinas (startup.mjs v3.1): session-guard, config-migrate+backup, temp-cleanup, deps-probe, sticker-warmup, meme-cache-prune, timings-prune, changelog-validate, disk-health, github-prefetch, npm-cache-check e notify-ready — todas rápidas (<2s total) com timeouts curtos e checagem npm em segundo plano.",
+    "✨ 8 novos comandos (extras.mjs hot-reload): !calc (calculadora segura), !traduz (tradução PT→EN/ES sem chave), !senha (gerador criptográfico), !qrcode (QR PNG de texto/link), !lembrete (agendamento 10s–7d com persistência), !filtro (pb/sepia/negativo/blur/nitidez/vintage em 512×512), !audio (nota de voz TTS humanizada) e !level (nível/XP detalhado com barra de progresso).",
+    "🖼️ Filtros 512×512 (!filtro): pipeline Sharp com 6 efeitos artísticos preservando EXIF+VP8X 512×512 e tempo de geração, também disponível no estúdio online do painel Next.js.",
+    "⏰ Lembretes inteligentes (!lembrete 10m tomar água): agendador em memória com persistência em dados/lembretes.json, restauração automática no boot, listagem (!lembrete lista) e cancelamento (!lembrete cancela 2), com menção ao solicitante no disparo.",
+    "🔄 Atualização pelo Git ainda mais robusta (updater.mjs v3.1): retry com backoff exponencial no download, histórico de 5 commits nas notas, validação de novidades.json (versão precisa bater com package.json), progresso percentual e suporte a GITHUB_TOKEN do .env/config para 5.000 req/h.",
+    "📣 Aviso @todos refinado (greeter.mjs v3.1): layout compacto com seções, lista dos 8 novos comandos em destaque, contagem de arquivos hot-reload vs supervisor e link direto para !novidades.",
+    "📦 Painel online v3.1 (Next.js): novo design com glassmorphism, 7ª aba Automação & IA (lembretes, provedores IA, saúde do sistema), estúdio com filtros + gerador QR, timeline de versões 2.8.1→3.0.0→3.1.0, paleta de comandos Ctrl+K e atualização contínua via /api/update + ZIP para andreiby1245-del/attbot."
+  ],
+  "newCommands": [
+    "!calc", "!traduz", "!senha", "!qrcode",
+    "!lembrete", "!filtro", "!audio", "!level"
+  ],
+  "protectedPaths": [
+    "sessao-whatsapp/",
+    "config.json",
+    ".env",
+    "dados/",
+    "backups/"
+  ]
+}

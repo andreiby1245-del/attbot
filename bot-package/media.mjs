@@ -1146,6 +1146,17 @@ export const stickerTimings = {
   recent(limit = 10) {
     return timings.slice(-Math.max(1, limit)).reverse();
   },
+  async pruneOld(maxAgeMs = 7 * 24 * 3600_000) {
+    const cutoff = Date.now() - maxAgeMs;
+    const before = timings.length;
+    for (let i = timings.length - 1; i >= 0; i--) {
+      if (timings[i].at < cutoff) timings.splice(i, 1);
+    }
+    if (timings.length !== before && timingsFile) {
+      await writeFile(timingsFile, JSON.stringify(timings.slice(-200), null, 2), 'utf8').catch(() => {});
+    }
+    return timings.length;
+  },
   /** Resumo por tipo: média, mín, máx, p95, último e quantidade (últimas 200 figurinhas). */
   summary() {
     const byKind = new Map();

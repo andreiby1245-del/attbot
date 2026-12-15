@@ -10,6 +10,29 @@ export const MAX_STATIC_BYTES = 100 * 1024;
 const MAX_INPUT_PIXELS = 20_000_000;
 
 export type StickerFitMode = "contain" | "cover" | "blur" | "fill" | "circle";
+export type StickerFilter = "none" | "pb" | "sepia" | "negativo" | "blur" | "nitidez" | "vintage";
+
+export const STICKER_FILTERS: Array<{ id: StickerFilter; label: string; hint: string }> = [
+  { id: "none", label: "Sem filtro", hint: "Original" },
+  { id: "pb", label: "P&B clássico", hint: "Preto e branco" },
+  { id: "sepia", label: "Sépia", hint: "Tom retrô" },
+  { id: "negativo", label: "Negativo", hint: "Cores invertidas" },
+  { id: "blur", label: "Suave", hint: "Desfoque leve" },
+  { id: "nitidez", label: "Nitidez", hint: "Realça detalhes" },
+  { id: "vintage", label: "Vintage", hint: "Quente + vinheta" },
+];
+
+async function applyStickerFilter(source: Buffer, filter: StickerFilter): Promise<Buffer> {
+  if (!filter || filter === "none") return source;
+  let pipe = sharp(source, { limitInputPixels: MAX_INPUT_PIXELS, failOn: "error", animated: false }).rotate();
+  if (filter === "pb") pipe = pipe.grayscale();
+  else if (filter === "sepia") pipe = pipe.grayscale().tint({ r: 216, g: 176, b: 130 });
+  else if (filter === "negativo") pipe = pipe.negate({ alpha: false });
+  else if (filter === "blur") pipe = pipe.blur(2.2);
+  else if (filter === "nitidez") pipe = pipe.sharpen({ sigma: 1.4, m1: 1.2, m2: 0.6 });
+  else if (filter === "vintage") pipe = pipe.modulate({ brightness: 1.04, saturation: 0.72 }).tint({ r: 255, g: 240, b: 214 });
+  return pipe.png().toBuffer();
+}
 
 const WA_EXIF_HEADER = Buffer.from([
   0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00,
@@ -164,15 +187,19 @@ export async function convertImageToSticker(
     author?: string;
     memeTop?: string;
     memeBottom?: string;
+    filter?: StickerFilter;
   }
 ): Promise<ConvertStickerResult> {
   const tStart = performance.now();
   const maxBytes = Math.max(30, Math.min(500, options.maxKb ?? 100)) * 1024;
   const startQuality = Math.max(20, Math.min(92, options.quality ?? 72));
-  const inputMeta = await sharp(source, { limitInputPixels: MAX_INPUT_PIXELS, failOn: "error" }).metadata();
+  const filter: StickerFilter = options.filter || "none";
+  const filteredSource = await applyStickerFilter(source, filter);
+  const inputMeta = await sharp(filteredSource, { limitInputPixels: MAX_INPUT_PIXELS, failOn: "error" }).metadata();
   const inputWidth = inputMeta.width ?? 0;
   const inputHeight = inputMeta.height ?? 0;
   const s = STICKER_SIZE;
+  const src = filteredSource;
 
   const layers: OverlayOptions[] = [];
   if (options.memeTop?.trim() || options.memeBottom?.trim()) {
@@ -191,13 +218,13 @@ export async function convertImageToSticker(
 
   let canvasPng: Buffer;
   if (options.fit === "blur") {
-    const fg = await sharp(source, { limitInputPixels: MAX_INPUT_PIXELS, failOn: "error", animated: false })
+    const fg = await sharp(src, { limitInputPixels: MAX_INPUT_PIXELS, failOn: "error", animated: false })
       .rotate()
       .ensureAlpha()
       .resize({ width: s, height: s, fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 }, withoutEnlargement: false })
       .png()
       .toBuffer();
-    canvasPng = await sharp(source, { limitInputPixels: MAX_INPUT_PIXELS, failOn: "error", animated: false })
+    canvasPng = await sharp(src, { limitInputPixels: MAX_INPUT_PIXELS, failOn: "error", animated: false })
       .rotate()
       .resize({ width: s, height: s, fit: "cover", withoutEnlargement: false })
       .blur(18)
@@ -209,7 +236,7 @@ export async function convertImageToSticker(
   } else if (options.fit === "circle") {
     const mask = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><circle cx="256" cy="256" r="242" fill="#fff"/></svg>`);
     const ring = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><circle cx="256" cy="256" r="240" fill="none" stroke="#ffffff" stroke-opacity="0.9" stroke-width="8"/></svg>`);
-    canvasPng = await sharp(source, { limitInputPixels: MAX_INPUT_PIXELS, failOn: "error", animated: false })
+    canvasPng = await sharp(src, { limitInputPixels: MAX_INPUT_PIXELS, failOn: "error", animated: false })
       .rotate()
       .resize({ width: s, height: s, fit: "cover", position: "attention", withoutEnlargement: false })
       .ensureAlpha()
@@ -223,12 +250,18 @@ export async function convertImageToSticker(
         : options.fit === "fill"
           ? { width: s, height: s, fit: "fill", withoutEnlargement: false }
           : { width: s, height: s, fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 }, withoutEnlargement: false };
-    const pipe = sharp(source, { limitInputPixels: MAX_INPUT_PIXELS, failOn: "error", animated: false })
+    const pipe = sharp(src, { limitInputPixels: MAX_INPUT_PIXELS, failOn: "error", animated: false })
       .rotate()
       .ensureAlpha()
       .resize(resizeOpts);
     if (layers.length) pipe.composite(layers);
     canvasPng = await pipe.png().toBuffer();
+  }
+  if (filter === "vintage") {
+    const vignette = Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><defs><radialGradient id="v" cx="50%" cy="50%" r="72%"><stop offset="55%" stop-color="#000" stop-opacity="0"/><stop offset="100%" stop-color="#000" stop-opacity="0.42"/></radialGradient></defs><rect width="512" height="512" fill="url(#v)"/></svg>`
+    );
+    canvasPng = await sharp(canvasPng).composite([{ input: vignette, blend: "multiply" }]).png().toBuffer();
   }
 
   const tPrep = performance.now();

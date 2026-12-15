@@ -190,12 +190,12 @@ Tempo mínimo entre comandos por pessoa e por tipo (com aviso único de quanto f
 - **Extensões atualizadas:** `baileys ^7.2.2`, `sharp ^0.35.6`, `protobufjs ^7.6.6`.
 - **Painel local modernizado:** `panel-v3.css` + `panel-v3.js` com barra de telemetria em `/v3/telemetry`.
 
-### 3.1.0 — Studio design, 14 novos comandos, lembretes persistentes e expansões
-- **Painel local Studio v3.1:** a barra de telemetria agora vive **dentro de `.content`** (corrige o corte/overflow da v3.0), com cartões responsivos, tema grafite+mint, fontes Plus Jakarta Sans/JetBrains Mono, relógio/uptime no topbar e botões **Verificar / Importar / Desfazer** direto na barra (usam `POST /update`).
-- **Lembretes persistentes:** `!lembrete 10min beber água`, `!lembretes`, `!lembrete cancelar 1|todos`. Salvos em `dados/lembretes.json`, sobrevivem a reinícios/atualizações, disparam pelo socket atual com menção, limite de 5/pessoa e 200 global (20s a 7 dias).
-- **14 novos comandos:** `!traduzir`, `!wiki`, `!calc` (sem eval), `!qr` (PNG 512×512), `!encurtar`, `!lembrete`, `!lembretes`, `!piada`, `!frase`, `!noticias`, `!tts` (voz ptt), `!infofig`, `!linkgrupo` e `!revogarlink` (admins).
-- **Expansões:** `!clima` agora traz mín/máx + chance de chuva dos próximos 3 dias; `!cotacao` cobre USD/EUR/BTC/ETH/ARS com filtro (`!cotacao btc`); `!status` mostra lembretes na fila e comandos ativos.
-- **Git preservado:** origem `andreiby1245-del/attbot@main`, auto-import 10 min, hot-reload de `extras.mjs`/painel, reinício supervisionado para `lembretes.mjs`/núcleo, backup + rollback e aviso `@todos` com o changelog da v3.1.0.
+### 3.1.0 — novo painel local, 8 comandos, filtros, lembretes e boot em 12 etapas
+- **Painel local redesenhado:** telemetria integrada ao `.content` (6 KPIs), banner pulsante de atualização, sparkline das últimas figurinhas e ações rápidas — sem quebrar nenhum ID ou fluxo do `panel.html` original.
+- **8 novos comandos:** `!calc`, `!traduz`, `!senha`, `!qrcode`, `!lembrete`, `!filtro`, `!audio` e `!level` (todos via `extras.mjs` com hot-reload).
+- **Boot em 12 rotinas rápidas:** inclui `timings-prune`, `disk-health` + `changelog-validate`, `github-prefetch` e `notify-ready`, com `npm` ao vivo em segundo plano.
+- **Git robusto:** retry com backoff, 5 commits nas notas e validação de `novidades.json`.
+- **Aviso @todos compacto** com destaques e novos comandos.
 
 ## Como publicar e importar uma atualização (sem parar o bot)
 

@@ -51,24 +51,26 @@ export function buildWelcome({ name, botName, groupName, prefix }) {
 
 export function buildUpdateNotice({ fromVersion, toVersion, notes, highlights, newCommands, files, botName, prefix, mentionAll = false, hotReload = false }) {
   const changed = Array.isArray(files) ? files.length : Number(files) || 0;
-  const modeNote = hotReload
-    ? 'aplicada ao vivo (hot-reload), sem perder a conexão.'
-    : 'importada automaticamente do GitHub, sem perder a sessão do WhatsApp.';
+  const modeTag = hotReload ? '⚡ hot-reload ao vivo' : '🛡️ supervisor sem novo QR';
   const lines = [
     `🆙 *${botName} foi atualizado!* ${fromVersion && fromVersion !== toVersion ? `(v${fromVersion} → v${toVersion})` : `(v${toVersion})`}`,
-    changed ? `_${changed} arquivo${changed === 1 ? '' : 's'} atualizado${changed === 1 ? '' : 's'} — ${modeNote}_` : `_${modeNote}_`,
+    `_${changed ? `${changed} arquivo${changed === 1 ? '' : 's'} · ` : ''}${modeTag} · sessão preservada._`,
   ];
-  if (mentionAll) lines.push(`📣 _Aviso enviado para todos os participantes do grupo (@todos)._`);
+  if (mentionAll) lines.push(`📣 _Para todos do grupo (@todos)._`);
   if (Array.isArray(highlights) && highlights.length) {
-    lines.push(`\n📌 *O que chegou de novo:*\n${highlights.slice(0, 10).map(item => `• ${String(item).slice(0, 260)}`).join('\n')}`);
+    lines.push(`\n📌 *Destaques:*\n${highlights.slice(0, 6).map(item => `• ${String(item).replace(/^[^\s]+\s/, '').slice(0, 200)}`).join('\n')}`);
   } else if (notes) {
-    lines.push(`\n📌 *O que mudou:*\n${String(notes).slice(0, 1600)}`);
+    lines.push(`\n📌 *O que mudou:*\n${String(notes).slice(0, 1200)}`);
   }
   if (Array.isArray(newCommands) && newCommands.length) {
-    lines.push(`\n✨ *Novos comandos:* ${newCommands.slice(0, 20).join(', ')}`);
+    lines.push(`\n✨ *Novos:* ${newCommands.slice(0, 12).join(' · ')}`);
   }
-  lines.push(`\nDigite *${prefix}menu* para testar ou *${prefix}novidades* para ler completo.`);
-  return lines.join('\n');
+  lines.push(`\n_${prefix}menu_ testa tudo · _${prefix}novidades_ lê completo.`);
+  return lines.join('\n').slice(0, 3600);
+}
+
+export function buildReminderFire({ text, requesterName = null, prefix = '!' }) {
+  return `⏰ *Lembrete!*\n${String(text).slice(0, 300)}${requesterName ? `\n_para ${requesterName}_` : ''}\n_Agendado com *${prefix}lembrete*._`;
 }
 
 export function createGroupGreeter({ now = () => Date.now(), random = Math.random } = {}) {

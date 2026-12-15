@@ -14,9 +14,8 @@ import {
   proto,
 } from 'baileys';
 import QRCode from 'qrcode';
-import { mkdir, readFile, rm } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { createReminderEngine, parseReminderDelay, formatDelay } from './lembretes.mjs';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { reply } from './engine.mjs';
 import { searchWeb, searchWebResults } from './search.mjs';
 import {
@@ -38,14 +37,14 @@ import { downloadVideo, isPlatformUrl, detectPlatform } from './download.mjs';
 import { installSoundStickerCodec, buildSoundStickerEnvelope } from './sound-sticker.mjs';
 import { runAiAssistant, detectIntent, summarizeForWhatsApp, buildResearchQuery, matchCustomCommand, stickerCaptionFromRequest } from './ai.mjs';
 import { forwardToChannels } from './channel.mjs';
-import { createDataStore, formatDuration } from './store.mjs';
+import { createDataStore, formatDuration, LEVELS } from './store.mjs';
 import { createGameEngine, parseDifficulty, GAME_LIST } from './games.mjs';
 import { describeImageForVoice, localFunLine, hasLlmProvider, hasVisionProvider, askLlm, planImageReply, chatSystemPrompt, tidyChatReply } from './llm.mjs';
 import { createMemeMatcher } from './matcher.mjs';
 import { detectImageRequest, findImage } from './images.mjs';
 import { createTasteMemory } from './taste.mjs';
 import { createSoundMenu, parseMenuCommand } from './sound-menu.mjs';
-import { createGroupGreeter, buildUpdateNotice, buildWelcomeImage } from './greeter.mjs';
+import { createGroupGreeter, buildUpdateNotice, buildWelcomeImage, buildReminderFire } from './greeter.mjs';
 import { stickerTimings, formatStickerTime, normalizeFit } from './media.mjs';
 import { performance } from 'node:perf_hooks';
 import { createMemeCatalog } from './memes.mjs';
@@ -102,20 +101,14 @@ const FEATURES = {
   clima: { module: 'utilities', aliases: ['clima', 'previsao'] },
   cotacao: { module: 'utilities', aliases: ['cotacao', 'dolar', 'moedas'] },
   resumo: { module: 'utilities', aliases: ['resumo', 'grupo'] },
-  traduzir: { module: 'utilities', aliases: ['traduzir', 'translate', 'trad'] },
-  wiki: { module: 'search', aliases: ['wiki', 'wikipedia'] },
-  calc: { module: 'utilities', aliases: ['calc', 'calculadora', 'conta2'] },
-  qr: { module: 'utilities', aliases: ['qr', 'qrcode'] },
-  encurtar: { module: 'utilities', aliases: ['encurtar', 'short', 'linkcurto'] },
-  lembrete: { module: 'utilities', aliases: ['lembrete', 'lembrar', 'reminder'] },
-  lembretes: { module: 'utilities', aliases: ['lembretes', 'meuslembretes'] },
-  piada: { module: 'replies', aliases: ['piada', 'joke'] },
-  frase: { module: 'replies', aliases: ['frase', 'motivacao', 'quote'] },
-  noticias: { module: 'search', aliases: ['noticias', 'news', 'manchetes'] },
-  tts: { module: 'multimedia', aliases: ['tts', 'voz', 'falar'] },
-  infofig: { module: 'multimedia', aliases: ['infofig', 'stickerinfo', 'figinfo'] },
-  linkgrupo: { module: 'utilities', aliases: ['linkgrupo', 'convite', 'link'] },
-  revogarlink: { module: 'utilities', aliases: ['revogarlink', 'novolink'] },
+  calc: { module: 'utilities', aliases: ['calc', 'calcular'] },
+  traduz: { module: 'utilities', aliases: ['traduz', 'traduzir', 'tr'] },
+  senha: { module: 'utilities', aliases: ['senha', 'password', 'pass'] },
+  qrcode: { module: 'utilities', aliases: ['qrcode', 'qr', 'qrc'] },
+  lembrete: { module: 'utilities', aliases: ['lembrete', 'lembrar', 'remind'] },
+  filtro: { module: 'multimedia', aliases: ['filtro', 'fx', 'effect'] },
+  audio: { module: 'multimedia', aliases: ['audio', 'voz', 'tts', 'falar'] },
+  level: { module: 'games', aliases: ['level', 'nivel', 'xp'] },
 };
 
 // Objetos sem protótipo: um comando chamado "constructor" não pode virar recurso por engano.
@@ -268,13 +261,6 @@ export function createWhatsAppController({
   const memeMatcher = injectedMatcher || createMemeMatcher();
   const memeRecent = new Map();
   const taste = injectedTaste || createTasteMemory({ dir: dataDir || null });
-  // v3.1.0 — lembretes persistentes (dados/lembretes.json), disparados pelo socket atual.
-  const reminders = createReminderEngine({
-    file: join(dataDir || join(dirname(authDir), 'dados'), 'lembretes.json'),
-    getSocket: () => sock,
-    onLog: entry => emitLog(entry.level || 'INFO', entry.text),
-  });
-  reminders.start();
   const soundMenu = createSoundMenu();
   const greeter = injectedGreeter || createGroupGreeter();
   const stickerSounds = new Map(); // id da figurinha enviada → { file, mood } (para 👍/👎 respondendo a ela)
@@ -578,6 +564,72 @@ export function createWhatsAppController({
     extrasRev = Date.now();
     extrasMod = await import(`./extras.mjs?v=${extrasRev}`);
     return true;
+  }
+
+  // ───────── v3.1.0 — Lembretes agendados (!lembrete) ─────────
+  const reminders = new Map(); // id -> { id, jid, senderId, senderName, text, fireAt, status, timer }
+  let reminderSeq = 0;
+  function remindersFile() {
+    return join(dataDir || process.cwd(), 'lembretes.json');
+  }
+  async function persistReminders() {
+    if (!dataDir) return;
+    try {
+      await mkdir(dataDir, { recursive: true });
+      const rows = [...reminders.values()].map(r => ({
+        id: r.id, jid: r.jid, senderId: r.senderId, senderName: r.senderName,
+        text: r.text, fireAt: r.fireAt, status: r.status, createdAt: r.createdAt,
+      }));
+      await writeFile(remindersFile(), JSON.stringify(rows.slice(-100), null, 2), 'utf8');
+    } catch {}
+  }
+  function fireReminder(rem) {
+    if (!rem || rem.status !== 'pending') return;
+    rem.status = 'sent';
+    void persistReminders();
+    if (!sock) return;
+    Promise.resolve(getConfig()).then(config => {
+      const prefix = config?.settings?.prefix || '!';
+      const text = buildReminderFire({ text: rem.text, requesterName: rem.senderName, prefix });
+      const mentions = rem.senderId ? [rem.senderId] : undefined;
+      return sendSafe(sock, rem.jid, mentions ? { text, mentions } : { text }, null);
+    }).then(() => {
+      emitLog('BOT', `Lembrete disparado para ${rem.senderName || 'membro'}.`);
+      state.messagesHandled += 1;
+      notifyState();
+    }).catch(() => {});
+  }
+  function scheduleReminder(rem) {
+    const delay = Math.max(0, rem.fireAt - Date.now());
+    if (rem.timer) clearTimeout(rem.timer);
+    rem.timer = setTimeout(() => fireReminder(rem), Math.min(delay, 2_147_483_647));
+    if (rem.timer.unref) rem.timer.unref();
+  }
+  async function restoreReminders() {
+    if (!dataDir) return;
+    try {
+      const rows = JSON.parse(await readFile(remindersFile(), 'utf8'));
+      if (!Array.isArray(rows)) return;
+      for (const row of rows.slice(-100)) {
+        if (!row || row.status !== 'pending' || !row.jid || !row.text) continue;
+        reminderSeq += 1;
+        const rem = {
+          id: row.id || `r${Date.now()}-${reminderSeq}`,
+          jid: row.jid, senderId: row.senderId || null, senderName: row.senderName || 'membro',
+          text: String(row.text).slice(0, 200), fireAt: Number(row.fireAt) || Date.now(),
+          status: 'pending', createdAt: row.createdAt || new Date().toISOString(), timer: null,
+        };
+        reminders.set(rem.id, rem);
+        if (rem.fireAt <= Date.now()) setTimeout(() => fireReminder(rem), 5000);
+        else scheduleReminder(rem);
+      }
+      if (reminders.size) emitLog('INFO', `${reminders.size} lembrete(s) pendente(s) restaurado(s).`);
+    } catch {}
+  }
+  async function listReminders() {
+    return [...reminders.values()]
+      .filter(r => r.status === 'pending')
+      .sort((a, b) => a.fireAt - b.fireAt);
   }
 
   function stickerTimeLine(startedAt, buffer, label = '512×512') {
@@ -2014,8 +2066,8 @@ export function createWhatsAppController({
         }
       }
 
-      // ───────── Novos comandos v3.0.0 (hot-reload via extras.mjs) ─────────
-      if (['fcirc', 'fcheia', 'fqc', 'fmeme', 'toimg', 'tempos', 'novidades', 'status', 'atualizar', 'todos', 'sorteio', 'enquete', 'dado', 'moeda', 'clima', 'cotacao', 'resumo'].includes(featureName)) {
+      // ───────── Novos comandos v3.0.0 + v3.1.0 (hot-reload via extras.mjs) ─────────
+      if (['fcirc', 'fcheia', 'fqc', 'fmeme', 'toimg', 'tempos', 'novidades', 'status', 'atualizar', 'todos', 'sorteio', 'enquete', 'dado', 'moeda', 'clima', 'cotacao', 'resumo', 'calc', 'traduz', 'senha', 'qrcode', 'lembrete', 'filtro', 'audio', 'level'].includes(featureName)) {
         const extras = await loadExtras();
         const cachedMedia = recentMediaByJid.get(jid);
         const mediaTarget = extracted.mediaTarget || (cachedMedia && Date.now() - cachedMedia.at < liveIntervals.mediaWindow * 1000 ? cachedMedia : null);
@@ -2093,14 +2145,13 @@ export function createWhatsAppController({
           const ramMb = Math.round(process.memoryUsage().rss / 1024 / 1024);
           const up = config.settings?.update || {};
           const txt = [
-            `🩺 *Status — ${config.settings.name} v${config.version || '3.0.0'}*`,
+            `🩺 *Status — ${config.settings.name} v${config.version || '3.1.0'}*`,
             `• Uptime: *${extras.formatUptime(process.uptime())}* · RAM: *${ramMb} MB*`,
             `• Node: *${process.version}* · Sharp: *${boot.tools?.sharp || 'ok'}*`,
             `• FFmpeg: *${boot.tools?.ffmpeg || 'checando'}* · yt-dlp: *${boot.tools?.ytdlp || 'checando'}*`,
             `• Figurinhas: padrão *512×512* (${fitOptions.fit}) · tempo: *${config.settings.stickerShowTime || 'always'}*`,
             `• GitHub: *${up.repo || 'andreiby1245-del/attbot'}* (${up.branch || 'main'}) · auto: *${up.auto !== false ? 'ligado' : 'manual'}*`,
             `• Sessão: *protegida* (sessao-whatsapp/) · @todos em updates: *${up.mentionAll !== false ? 'sim' : 'não'}*`,
-            `• Lembretes na fila: *${reminders.count()}* · comandos ativos: *${(config.commands || []).filter(c => c.enabled).length}*`,
           ].join('\n');
           await sendSafe(activeSock, jid, { text: txt }, rawMsg);
           state.messagesHandled += 1;
@@ -2160,8 +2211,8 @@ export function createWhatsAppController({
         }
         if (featureName === 'dado') { await sendSafe(activeSock, jid, { text: extras.rollDice(parsed.args) }, rawMsg); return; }
         if (featureName === 'moeda') { await sendSafe(activeSock, jid, { text: extras.flipCoin() }, rawMsg); return; }
-        if (featureName === 'clima') { await sendSafe(activeSock, jid, { text: await extras.fetchWeatherForecast(parsed.args) }, rawMsg); return; }
-        if (featureName === 'cotacao') { await sendSafe(activeSock, jid, { text: await extras.fetchQuotesExpanded(parsed.args) }, rawMsg); return; }
+        if (featureName === 'clima') { await sendSafe(activeSock, jid, { text: await extras.fetchWeatherText(parsed.args) }, rawMsg); return; }
+        if (featureName === 'cotacao') { await sendSafe(activeSock, jid, { text: await extras.fetchQuotesText() }, rawMsg); return; }
         if (featureName === 'resumo') {
           if (!isGroup) { await sendSafe(activeSock, jid, { text: 'Use este comando dentro de um grupo.' }, rawMsg); return; }
           const meta = await activeSock.groupMetadata(jid);
@@ -2169,117 +2220,141 @@ export function createWhatsAppController({
           const admins = parts.filter(p => p.admin === 'admin' || p.admin === 'superadmin').length;
           const top = store.leaderboard({ chatId: jid, limit: 3 });
           const topLines = top.length ? top.map((r, i) => `  ${i + 1}. ${r.name || 'Membro'} — ${r.points} pts`).join('\n') : '  _Ainda sem pontos registrados._';
-          await sendSafe(activeSock, jid, { text: `📑 *Resumo — ${meta.subject || 'Grupo'}*\n• Membros: *${parts.length}* (${admins} admins)\n• Bot: *${config.settings.name} v${config.version || '3.0.0'}*\n• Top 3 do ranking:\n${topLines}` }, rawMsg);
+          await sendSafe(activeSock, jid, { text: `📑 *Resumo — ${meta.subject || 'Grupo'}*\n• Membros: *${parts.length}* (${admins} admins)\n• Bot: *${config.settings.name} v${config.version || '3.1.0'}*\n• Top 3 do ranking:\n${topLines}` }, rawMsg);
           return;
         }
-      }
-
-      // ───────── Novos comandos v3.1.0 (hot-reload via extras.mjs + lembretes.mjs) ─────────
-      if (['traduzir', 'wiki', 'calc', 'qr', 'encurtar', 'lembrete', 'lembretes', 'piada', 'frase', 'noticias', 'tts', 'infofig', 'linkgrupo', 'revogarlink'].includes(featureName)) {
-        const extras = await loadExtras();
-        const pfx = config.settings.prefix || '!';
-        const isGroup = /@g\.us$/i.test(jid);
-        const quotedCtx = extractMessageContent(rawMsg?.message)?.extendedTextMessage?.contextInfo;
-        const quotedMsg = quotedCtx?.quotedMessage;
-        const isAdmin = Boolean(rawMsg?.key?.fromMe) || (isGroup && await isGroupAdmin(activeSock, jid, sender.id).catch(() => false));
-
-        if (featureName === 'traduzir') { await sendSafe(activeSock, jid, { text: await extras.translateText(parsed.args) }, rawMsg); state.messagesHandled += 1; return; }
-        if (featureName === 'wiki') { await sendSafe(activeSock, jid, { text: await extras.wikiSummary(parsed.args) }, rawMsg); state.messagesHandled += 1; return; }
-        if (featureName === 'calc') { await sendSafe(activeSock, jid, { text: extras.safeCalc(parsed.args) }, rawMsg); state.messagesHandled += 1; return; }
-        if (featureName === 'piada') { await sendSafe(activeSock, jid, { text: extras.randomJoke() }, rawMsg); state.messagesHandled += 1; return; }
-        if (featureName === 'frase') { await sendSafe(activeSock, jid, { text: extras.randomQuote() }, rawMsg); state.messagesHandled += 1; return; }
-        if (featureName === 'noticias') { await sendSafe(activeSock, jid, { text: await extras.fetchNews(parsed.args) }, rawMsg); state.messagesHandled += 1; return; }
-        if (featureName === 'encurtar') { await sendSafe(activeSock, jid, { text: await extras.shortenUrl(parsed.args) }, rawMsg); state.messagesHandled += 1; return; }
-        if (featureName === 'qr') {
+        // ── v3.1.0: utilidades + multimídia nova ──
+        if (featureName === 'calc') {
+          await sendSafe(activeSock, jid, { text: extras.safeCalc(parsed.args) }, rawMsg);
+          state.messagesHandled += 1;
+          return;
+        }
+        if (featureName === 'traduz') {
+          if (!(await gate('search'))) return;
+          await sendSafe(activeSock, jid, { text: await extras.translateText(parsed.args) }, rawMsg);
+          state.messagesHandled += 1;
+          return;
+        }
+        if (featureName === 'senha') {
+          await sendSafe(activeSock, jid, { text: extras.generatePassword(parsed.args) }, rawMsg);
+          state.messagesHandled += 1;
+          return;
+        }
+        if (featureName === 'qrcode') {
+          if (!parsed.args.trim()) {
+            await sendSafe(activeSock, jid, { text: `Use *${pfx}qrcode seu texto ou link* — ex.: *${pfx}qrcode ${pfx}menu*` }, rawMsg);
+            return;
+          }
           const png = await extras.makeQrPng(parsed.args);
-          await sendSafe(activeSock, jid, { image: png, caption: `🔳 QR Code gerado (512×512) · ${config.settings.name}` }, rawMsg);
+          await sendSafe(activeSock, jid, { image: png, caption: `🔳 QR Code · ${config.settings.name}` }, rawMsg);
           state.messagesHandled += 1;
           notifyState();
           return;
         }
-        if (featureName === 'tts') {
+        if (featureName === 'lembrete') {
+          const parsed_rem = extras.parseReminder(parsed.args);
+          if (parsed_rem.action === 'help') {
+            await sendSafe(activeSock, jid, { text: extras.reminderHelp(pfx) }, rawMsg);
+            return;
+          }
+          if (parsed_rem.action === 'list') {
+            const pending = await listReminders();
+            const mine = pending.filter(r => r.jid === jid);
+            if (!mine.length) {
+              await sendSafe(activeSock, jid, { text: `⏰ Nenhum lembrete pendente aqui. Use *${pfx}lembrete 10m tomar água*.` }, rawMsg);
+              return;
+            }
+            const lines = mine.slice(0, 10).map((r, i) => {
+              const mins = Math.max(1, Math.round((r.fireAt - Date.now()) / 60000));
+              return `${i + 1}. _em ~${mins} min_ — ${r.text.slice(0, 60)} (${r.senderName || 'membro'})`;
+            });
+            await sendSafe(activeSock, jid, { text: `⏰ *Lembretes pendentes:*\n${lines.join('\n')}\n_Cancele com *${pfx}lembrete cancela N*._` }, rawMsg);
+            return;
+          }
+          if (parsed_rem.action === 'cancel') {
+            const pending = (await listReminders()).filter(r => r.jid === jid);
+            const target = pending[parsed_rem.index - 1];
+            if (!target) {
+              await sendSafe(activeSock, jid, { text: `Não achei o lembrete ${parsed_rem.index}. Veja com *${pfx}lembrete lista*.` }, rawMsg);
+              return;
+            }
+            target.status = 'cancelled';
+            if (target.timer) clearTimeout(target.timer);
+            reminders.delete(target.id);
+            await persistReminders();
+            await sendSafe(activeSock, jid, { text: `🗑️ Lembrete *${parsed_rem.index}* cancelado.` }, rawMsg);
+            return;
+          }
+          reminderSeq += 1;
+          const rem = {
+            id: `r${Date.now()}-${reminderSeq}`,
+            jid, senderId: sender.id, senderName: sender.name || 'membro',
+            text: parsed_rem.text, fireAt: Date.now() + parsed_rem.delayMs,
+            status: 'pending', createdAt: new Date().toISOString(), timer: null,
+          };
+          reminders.set(rem.id, rem);
+          scheduleReminder(rem);
+          await persistReminders();
+          await sendSafe(activeSock, jid, { text: `⏰ Lembrete agendado!\n_"${parsed_rem.text}"_ — aviso em *${parsed_rem.label}* com menção.` }, rawMsg);
+          state.messagesHandled += 1;
+          return;
+        }
+        if (featureName === 'filtro') {
+          const filterId = parsed.args.trim().split(/\s+/)[0].toLowerCase();
+          if (!filterId) {
+            await sendSafe(activeSock, jid, { text: extras.filterHelp(pfx) }, rawMsg);
+            return;
+          }
+          if (mediaTarget?.kind !== 'image') {
+            await sendSafe(activeSock, jid, { text: `Envie ou responda a uma foto com *${pfx}filtro ${filterId || 'sepia'}*.` }, rawMsg);
+            return;
+          }
+          if (!(await gate('sticker'))) return;
+          const t0 = performance.now();
+          const img = await downloadBoundedMedia(activeSock, mediaTarget, 5 * 1024 * 1024);
+          const sticker = await extras.makeFilteredSticker(img, filterId, stickerMeta);
+          await sendSafe(activeSock, jid, { sticker, isAnimated: false, width: 512, height: 512 }, rawMsg);
+          await maybeSendStickerTime(activeSock, jid, rawMsg, config, `${pfx}filtro`, t0, sticker, filterId);
+          state.messagesHandled += 1;
+          notifyState();
+          await rewardMedia(activeSock, jid, rawMsg, sender, 'sticker', config);
+          return;
+        }
+        if (featureName === 'audio') {
           if (!parsed.args.trim()) {
-            await sendSafe(activeSock, jid, { text: `Escreva o que eu devo falar: *${pfx}tts Bom dia, grupo!*` }, rawMsg);
+            await sendSafe(activeSock, jid, { text: `Use *${pfx}audio Bom dia, grupo!* para receber a voz humanizada.` }, rawMsg);
             return;
           }
           if (!(await gate('soundSticker'))) return;
           await working('recording');
           const generateTts = ttsGenerator || textToSpeechMp3;
-          const mp3 = await generateTts(parsed.args, {
+          const mp3 = await generateTts(parsed.args.slice(0, 300), {
             voicePreset: config.settings.voicePreset || 'natural',
             humanize: config.settings.voiceHumanized !== false,
           });
-          const opus = await encodeOggOpusForSoundSticker(mp3, { ext: 'mp3', maxSeconds: 9.9 });
-          if (!opus) throw new Error('Não consegui converter a voz para Ogg Opus. Confira o FFmpeg no PC.');
-          await sendSafe(activeSock, jid, { audio: opus.ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true }, rawMsg);
+          await sendSafe(activeSock, jid, { audio: mp3, mimetype: 'audio/mpeg', ptt: true }, rawMsg);
           state.messagesHandled += 1;
-          emitLog('BOT', `Mensagem de voz (${opus.seconds}s) enviada via !tts.`);
+          emitLog('BOT', `Áudio TTS enviado ("${parsed.args.slice(0, 30)}").`);
           notifyState();
           return;
         }
-        if (featureName === 'infofig') {
-          if (!quotedMsg?.stickerMessage) {
-            await sendSafe(activeSock, jid, { text: `Responda a uma figurinha com *${pfx}infofig* para inspecionar dimensões, peso e EXIF.` }, rawMsg);
+        if (featureName === 'level') {
+          const prof = store.profile(sender.id);
+          if (!prof) {
+            await sendSafe(activeSock, jid, { text: `📶 Você ainda não tem XP. Crie uma figurinha com *${pfx}f* ou vença um jogo para começar!` }, rawMsg);
             return;
           }
-          const fakeMsg = { key: { remoteJid: jid, id: quotedCtx.stanzaId, participant: quotedCtx.participant }, message: { stickerMessage: quotedMsg.stickerMessage } };
-          const buf = await downloadMediaMessage(fakeMsg, 'buffer', {}, { logger: silentLogger, reuploadRequest: activeSock.updateMediaMessage });
-          await sendSafe(activeSock, jid, { text: await extras.inspectSticker(buf) }, rawMsg);
+          const prevMin = (LEVELS[prof.level - 1]?.min) ?? 0;
+          const span = prof.nextAt ? Math.max(1, prof.nextAt - prevMin) : 1;
+          const progress = prof.nextAt ? Math.min(1, Math.max(0, (prof.points - prevMin) / span)) : 1;
+          await sendSafe(activeSock, jid, {
+            text: extras.formatLevelText({
+              name: sender.name || prof.name || 'Você',
+              points: prof.points, level: prof.level, levelName: prof.title,
+              progress, nextIn: prof.missing || 0, rankPos: prof.position || null,
+            }),
+          }, rawMsg);
           state.messagesHandled += 1;
-          return;
-        }
-        if (featureName === 'lembrete') {
-          const args = parsed.args.trim();
-          const cancelMatch = args.match(/^cancelar\s+(todos|\d{1,2})$/i);
-          if (cancelMatch) {
-            if (cancelMatch[1].toLowerCase() === 'todos') {
-              const n = reminders.cancelAll(sender.id);
-              await sendSafe(activeSock, jid, { text: n ? `🗑️ ${n} lembrete(s) cancelado(s).` : 'Você não tinha lembretes ativos.' }, rawMsg);
-            } else {
-              const removed = reminders.cancel(sender.id, cancelMatch[1]);
-              await sendSafe(activeSock, jid, { text: removed ? `🗑️ Lembrete cancelado: "${removed.text.slice(0, 60)}"` : 'Não encontrei esse lembrete. Use *' + pfx + 'lembretes* para ver a lista.' }, rawMsg);
-            }
-            return;
-          }
-          if (!args || args === 'lista') {
-            await sendSafe(activeSock, jid, { text: `Uso: *${pfx}lembrete 10min beber água* · *${pfx}lembrete 2h reunião*\nCancelar: *${pfx}lembrete cancelar 1* ou *cancelar todos* · Ver: *${pfx}lembretes*` }, rawMsg);
-            return;
-          }
-          const [delayRaw, ...rest] = args.split(/\s+/);
-          const seconds = parseReminderDelay(delayRaw);
-          const text = rest.join(' ').trim();
-          if (!seconds || !text) {
-            await sendSafe(activeSock, jid, { text: `Formato: *${pfx}lembrete 10min sua mensagem* (s/min/h/d · de 20s até 7 dias).` }, rawMsg);
-            return;
-          }
-          const item = reminders.add({ jid, userId: sender.id, userName: sender.name, text, seconds });
-          await sendSafe(activeSock, jid, { text: `⏰ Lembrete agendado para daqui a *${formatDelay(seconds)}*:\n"${item.text}"\n\n_Ver todos: ${pfx}lembretes · Cancelar: ${pfx}lembrete cancelar 1_` }, rawMsg);
-          state.messagesHandled += 1;
-          return;
-        }
-        if (featureName === 'lembretes') {
-          const mine = reminders.list(sender.id);
-          if (!mine.length) {
-            await sendSafe(activeSock, jid, { text: `Você não tem lembretes ativos. Crie com *${pfx}lembrete 30min alongar as costas*.` }, rawMsg);
-            return;
-          }
-          const lines = mine.map((r, i) => {
-            const left = Math.max(0, Math.round((r.dueAt - Date.now()) / 1000));
-            return `${i + 1}. em *${formatDelay(left)}* — ${r.text.slice(0, 70)}`;
-          });
-          await sendSafe(activeSock, jid, { text: `⏰ *Seus lembretes (${mine.length}):*\n${lines.join('\n')}\n\n_Cancelar: ${pfx}lembrete cancelar N ou cancelar todos_` }, rawMsg);
-          return;
-        }
-        if (featureName === 'linkgrupo' || featureName === 'revogarlink') {
-          if (!isGroup) { await sendSafe(activeSock, jid, { text: 'Este comando só funciona em grupos.' }, rawMsg); return; }
-          if (!isAdmin) { await sendSafe(activeSock, jid, { text: `🔒 Só administradores podem usar *${pfx}${featureName}*.` }, rawMsg); return; }
-          if (featureName === 'revogarlink') {
-            await activeSock.groupRevokeInvite(jid);
-            await sendSafe(activeSock, jid, { text: '♻️ Link de convite revogado! Um novo link já está valendo (use *' + pfx + 'linkgrupo* para ver).' }, rawMsg);
-            return;
-          }
-          const code = await activeSock.groupInviteCode(jid);
-          await sendSafe(activeSock, jid, { text: `🔗 *Link do grupo:*\nhttps://chat.whatsapp.com/${code}\n\n_Revogar e gerar outro: ${pfx}revogarlink (admins)_` }, rawMsg);
           return;
         }
       }
@@ -2432,6 +2507,8 @@ export function createWhatsAppController({
         notifyState();
         // Aviso de atualização (se o núcleo acabou de ser atualizado) — depois que a conexão abre.
         setTimeout(() => { void announceUpdateIfPending(activeSock).catch(() => {}); }, 2500);
+        // v3.1: restaura lembretes pendentes ao conectar
+        setTimeout(() => { void restoreReminders().catch(() => {}); }, 3000);
       }
 
       if (connection === 'close') {
@@ -2605,5 +2682,6 @@ export function createWhatsAppController({
     getTaste: () => taste,
     reloadExtras,
     announceUpdateNow: () => announceUpdateIfPending(sock, { force: true }),
+    getReminders: listReminders,
   };
 }

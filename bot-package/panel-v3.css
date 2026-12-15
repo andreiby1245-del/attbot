@@ -1,0 +1,226 @@
+/* Bmax 2.0 v3.1.0 — Tema sofisticado + telemetria integrada ao painel local.
+ * Integra-se às variáveis de panel.html (--bg, --panel, --line, --accent) sem quebrar IDs/fluxos. */
+:root {
+  --v31-accent: #b6ed85;
+  --v31-accent-ink: #182612;
+  --v31-teal: #7fd4ff;
+  --v31-danger: #e0a390;
+  --v31-card: linear-gradient(120deg, #1c201d, #181b19);
+}
+
+body {
+  background:
+    radial-gradient(900px 420px at 90% -8%, rgba(182, 237, 133, 0.07), transparent 60%),
+    radial-gradient(700px 380px at -10% 10%, rgba(127, 212, 255, 0.05), transparent 55%),
+    var(--bg, #101312) !important;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* ── Barra de telemetria v3.1 (injetada dentro de .content, antes do .head) ── */
+#v31-telemetry {
+  margin: 0 0 18px 0;
+  display: grid;
+  gap: 12px;
+}
+
+.v31-kpis {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.v31-kpi {
+  background: var(--v31-card);
+  border: 1px solid var(--line, #2e322f);
+  border-radius: 12px;
+  padding: 12px 13px;
+  min-width: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+.v31-kpi::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(182, 237, 133, 0.55), transparent);
+  opacity: 0.6;
+}
+
+.v31-kpi-label {
+  font: 9px ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 1.4px;
+  color: #8e9d8d;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.v31-kpi-val {
+  font-size: 19px;
+  font-weight: 750;
+  letter-spacing: -0.5px;
+  color: var(--text, #ecf0ec);
+  margin: 5px 0 2px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.v31-kpi-val.green { color: var(--v31-accent); }
+.v31-kpi-val.blue { color: var(--v31-teal); }
+.v31-kpi-val.amber { color: #d7be8e; }
+
+.v31-kpi-sub {
+  font-size: 10.5px;
+  color: #93a094;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.v31-kpi-sub b { color: #c9d2ca; font-weight: 600; }
+
+/* Banner de atualização disponível */
+#v31-update-banner {
+  display: none;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #4a5a3a;
+  background: linear-gradient(100deg, rgba(182, 237, 133, 0.12), rgba(182, 237, 133, 0.04));
+  font-size: 12.5px;
+}
+
+#v31-update-banner.show { display: flex; }
+
+#v31-update-banner .pulse {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--v31-accent);
+  box-shadow: 0 0 0 0 rgba(182, 237, 133, 0.6);
+  animation: v31pulse 1.6s infinite;
+  flex-shrink: 0;
+}
+
+@keyframes v31pulse {
+  0% { box-shadow: 0 0 0 0 rgba(182, 237, 133, 0.55); }
+  70% { box-shadow: 0 0 0 9px rgba(182, 237, 133, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(182, 237, 133, 0); }
+}
+
+#v31-update-banner .grow { flex: 1; min-width: 0; }
+#v31-update-banner strong { color: var(--v31-accent); }
+
+/* Ações rápidas */
+.v31-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.v31-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid #374038;
+  background: #212622;
+  color: #dce4db;
+  transition: transform 0.08s ease, background 0.15s ease;
+}
+
+.v31-btn:hover { background: #2a312b; }
+.v31-btn:active { transform: translateY(1px); }
+.v31-btn.pri { background: var(--v31-accent); border-color: #c6f29e; color: var(--v31-accent-ink); }
+.v31-btn.pri:hover { background: #c8fa9e; }
+
+/* Sparkline */
+.v31-spark {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--line, #2e322f);
+  border-radius: 12px;
+  background: #141915;
+}
+
+.v31-spark canvas {
+  width: 220px;
+  height: 44px;
+  flex-shrink: 0;
+}
+
+.v31-spark .meta {
+  font-size: 11.5px;
+  color: #a5b2a5;
+  line-height: 1.55;
+  min-width: 0;
+}
+
+.v31-spark .meta b { color: #dfead9; }
+
+/* Toast v3.1 */
+#v31-toast {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 200;
+  max-width: min(420px, calc(100vw - 36px));
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #496041;
+  background: #243022;
+  color: #cde4bd;
+  font-size: 12.5px;
+  line-height: 1.5;
+  display: none;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+}
+
+#v31-toast.show { display: block; animation: v31in 0.18s ease-out; }
+#v31-toast.err { border-color: #6e473b; background: #352521; color: #f0c7ba; }
+
+@keyframes v31in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Refinos gerais (sem quebrar layout original) */
+.panel, .hero, .metric {
+  box-shadow: 0 8px 24px -14px rgba(0, 0, 0, 0.55) !important;
+}
+
+.btn.pri {
+  box-shadow: 0 6px 18px -8px rgba(182, 237, 133, 0.5) !important;
+}
+
+.nav-btn.active {
+  box-shadow: inset 0 0 0 1px rgba(182, 237, 133, 0.12) !important;
+}
+
+.metric strong { font-variant-numeric: tabular-nums; }
+td, .term-logs { font-variant-numeric: tabular-nums; }
+
+/* Responsivo */
+@media (max-width: 1200px) {
+  .v31-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 760px) {
+  .v31-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .v31-spark { flex-direction: column; align-items: stretch; }
+  .v31-spark canvas { width: 100%; }
+}

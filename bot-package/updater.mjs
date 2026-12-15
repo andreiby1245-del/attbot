@@ -70,7 +70,7 @@ export function describeSource(update) {
     // Baixar pelo hash do blob evita o cache de alguns minutos do raw.githubusercontent.com.
     fileUrl: entry => `https://api.github.com/repos/${repo}/git/blobs/${entry.sha}`,
     rawUrl: entry => `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(branch)}/${encodedPath ? encodedPath + '/' : ''}${encodeURIComponent(entry.name)}`,
-    commitUrl: `https://api.github.com/repos/${repo}/commits?sha=${encodeURIComponent(branch)}&per_page=1${path ? '&path=' + encodeURIComponent(path) : ''}`,
+      commitUrl: `https://api.github.com/repos/${repo}/commits?sha=${encodeURIComponent(branch)}&per_page=5${path ? '&path=' + encodeURIComponent(path) : ''}`,
   };
 }
 
@@ -175,12 +175,14 @@ export function createUpdater({
 
   async function fetchJson(url, headers = {}) {
     const res = await fetchImpl(url, {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'bmax-updater/3.0', ...authHeaders(url), ...headers },
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'bmax-updater/3.1', ...authHeaders(url), ...headers },
       signal: AbortSignal.timeout(15_000),
       redirect: 'follow',
     });
     return res;
   }
+
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   async function listRemote(source) {
     const headers = etag && etagFor === source.listUrl && cachedEntries ? { 'If-None-Match': etag } : {};
@@ -218,7 +220,7 @@ export function createUpdater({
   async function downloadEntry(source, entry) {
     const attempt = async (url, accept) => {
       const res = await fetchImpl(url, {
-        headers: { Accept: accept, 'User-Agent': 'bmax-updater/3.0', ...authHeaders(url) },
+        headers: { Accept: accept, 'User-Agent': 'bmax-updater/3.1', ...authHeaders(url) },
         signal: AbortSignal.timeout(30_000),
         redirect: 'follow',
       });
@@ -236,14 +238,22 @@ export function createUpdater({
       if (gitBlobSha(buffer) !== entry.sha) throw new Error('conteúdo diferente do anunciado');
       return buffer;
     };
-    try {
-      return await attempt(source.fileUrl(entry), source.kind === 'github' ? 'application/vnd.github.raw+json' : '*/*');
-    } catch (firstError) {
-      if (source.rawUrl) {
-        try { return await attempt(source.rawUrl(entry), '*/*'); } catch {}
+    // v3.1: retry com backoff (blob → raw → blob) para rede instável
+    let lastError = null;
+    const tries = [
+      () => attempt(source.fileUrl(entry), source.kind === 'github' ? 'application/vnd.github.raw+json' : '*/*'),
+      ...(source.rawUrl ? [() => attempt(source.rawUrl(entry), '*/*')] : []),
+      () => attempt(source.fileUrl(entry), source.kind === 'github' ? 'application/vnd.github.raw+json' : '*/*'),
+    ];
+    for (let i = 0; i < tries.length; i++) {
+      try {
+        return await tries[i]();
+      } catch (e) {
+        lastError = e;
+        if (i < tries.length - 1) await sleep(600 * (i + 1));
       }
-      throw new Error(`Não consegui baixar ${entry.name} com integridade (${firstError.message}). Tente novamente em alguns minutos.`);
     }
+    throw new Error(`Não consegui baixar ${entry.name} com integridade (${lastError?.message || 'falha de rede'}). Tente novamente em alguns minutos.`);
   }
 
   async function doCheck() {
@@ -272,10 +282,14 @@ export function createUpdater({
         if (changelogEntry && changed.some(file => file.name === 'novidades.json')) {
           try {
             const parsed = JSON.parse((await downloadEntry(source, changelogEntry)).toString('utf8'));
-            if (Array.isArray(parsed?.highlights) && parsed.highlights.length) {
-              notes = parsed.highlights.map(item => `• ${item}`).join('\n').slice(0, 1800);
-            } else if (typeof parsed?.summary === 'string') {
-              notes = parsed.summary.slice(0, 1800);
+            // v3.1: só usa o changelog se a versão bater com o package.json remoto
+            const changelogOk = !remoteVersion || !parsed?.version || String(parsed.version) === String(remoteVersion);
+            if (changelogOk) {
+              if (Array.isArray(parsed?.highlights) && parsed.highlights.length) {
+                notes = parsed.highlights.map(item => `• ${item}`).join('\n').slice(0, 1800);
+              } else if (typeof parsed?.summary === 'string') {
+                notes = parsed.summary.slice(0, 1800);
+              }
             }
           } catch {}
         }
@@ -283,9 +297,16 @@ export function createUpdater({
           try {
             const res = await fetchJson(source.commitUrl);
             if (res.ok) {
-              const [commit] = await res.json();
-              if (!notes) notes = String(commit?.commit?.message || '').trim().slice(0, 800) || null;
-              notesAt = commit?.commit?.committer?.date || commit?.commit?.author?.date || null;
+              const commits = await res.json();
+              const first = Array.isArray(commits) ? commits[0] : null;
+              notesAt = first?.commit?.committer?.date || first?.commit?.author?.date || null;
+              if (!notes && Array.isArray(commits) && commits.length) {
+                notes = commits
+                  .slice(0, 5)
+                  .map(c => `• ${String(c?.sha || '').slice(0, 7)} — ${String(c?.commit?.message || '').split(/\r?\n/)[0].slice(0, 120)}`)
+                  .join('\n')
+                  .slice(0, 1200) || null;
+              }
             }
           } catch {}
         }

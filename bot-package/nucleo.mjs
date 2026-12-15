@@ -86,7 +86,7 @@ if (process.argv.includes('--console')) {
     onLog: entry => pushLog(entry),
   });
   await updater.init();
-  const appVersion = (await updater.localVersion()) || '3.0.0';
+  const appVersion = (await updater.localVersion()) || '3.1.0';
   let startupReport = null;
   localLogs.push({ id: 'boot-3', at: new Date().toISOString(), level: 'INFO', text: `Versão ${appVersion} · atualizações pelo painel ${supervised ? 'ativas (sem fechar o bot)' : 'disponíveis'}.` });
   if (migration.added.length) {
@@ -279,6 +279,7 @@ if (process.argv.includes('--console')) {
   let lastPrintedPairingCode = null;
   const controller = createWhatsAppController({
     authDir: join(baseDir, 'sessao-whatsapp'),
+    dataDir,
     store,
     getConfig: async () => ({ ...(await loadConfig().catch(() => initialConfig)), version: appVersion }),
     getStartupReport: () => startupReport,
@@ -428,8 +429,18 @@ if (process.argv.includes('--console')) {
       if (req.method === 'GET' && url.pathname === '/v3/telemetry') {
         const cfg = await loadConfig().catch(() => lastGoodConfig);
         const up = resolveUpdate(cfg.settings);
-        let changelog = null;
-        try { changelog = JSON.parse(await readFile(join(baseDir, 'novidades.json'), 'utf8')); } catch {}
+        const upd = updater.status();
+        let memeSounds = 0;
+        try {
+          const { readdir } = await import('node:fs/promises');
+          memeSounds = (await readdir(join(dataDir, 'sons')).catch(() => [])).length;
+        } catch {}
+        let remindersPending = 0;
+        try {
+          if (typeof controller.getReminders === 'function') {
+            remindersPending = (await controller.getReminders().catch(() => [])).filter(r => r.status === 'pending').length;
+          }
+        } catch {}
         sendJson(200, {
           version: appVersion,
           repo: up.repo,
@@ -441,11 +452,17 @@ if (process.argv.includes('--console')) {
           timings: stickerTimings.summary(),
           recentTimings: stickerTimings.recent(20),
           startup: startupReport,
-          uptimeSec: Math.round(process.uptime()),
-          commandsActive: (cfg.commands || []).filter(c => c.enabled).length,
-          changelogTitle: changelog?.title || null,
-          changelogVersion: changelog?.version || null,
-          newCommands: Array.isArray(changelog?.newCommands) ? changelog.newCommands : [],
+          update: {
+            available: Boolean(upd.available),
+            changed: upd.changed || [],
+            remoteVersion: upd.remoteVersion || null,
+            lastCheckAt: upd.lastCheckAt || null,
+          },
+          hotReloadOnly: (upd.changed || []).length > 0 && (upd.changed || []).every(f => !String(f.name || '').endsWith('.mjs') || f.name === 'extras.mjs'),
+          remindersPending,
+          memeSounds,
+          uptimeSec: Math.floor(process.uptime()),
+          memoryMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
         });
         return;
       }
@@ -829,6 +846,7 @@ if (process.argv.includes('--console')) {
       settings: initialConfig.settings,
       onLog: entry => pushLog(entry),
       loadTimings: () => stickerTimings.bindFile(join(dataDir, 'tempos-figurinhas.json')),
+      pruneTimings: () => stickerTimings.pruneOld(7 * 24 * 3600_000),
     }).then(report => { startupReport = report; scheduleBroadcast(); }).catch(() => {});
     scheduleUpdateChecks();
     void controller.connect().catch(err => {

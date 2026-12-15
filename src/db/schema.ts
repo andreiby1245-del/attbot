@@ -13,7 +13,7 @@ export const botSettings = pgTable("bot_settings", {
   author: text("author").notNull().default("Andrey"),
   prefix: text("prefix").notNull().default("!"),
   timezone: text("timezone").notNull().default("America/Sao_Paulo"),
-  currentVersion: text("current_version").notNull().default("3.0.0"),
+  currentVersion: text("current_version").notNull().default("3.1.0"),
   repoVersion: text("repo_version").notNull().default("2.8.1"),
   repoSlug: text("repo_slug").notNull().default("andreiby1245-del/attbot"),
   repoBranch: text("repo_branch").notNull().default("main"),
@@ -54,8 +54,9 @@ export const stickerJobs = pgTable("sticker_jobs", {
   slug: text("slug").notNull().unique(),
   title: text("title").notNull(),
   command: text("command").notNull().default("!f"),
-  kind: text("kind").notNull().default("static"), // static | animated | sound | circle | meme | quote
+  kind: text("kind").notNull().default("static"), // static | animated | sound | circle | meme | quote | filtered
   fitMode: text("fit_mode").notNull().default("contain"), // contain | cover | blur | fill | circle
+  filterMode: text("filter_mode").notNull().default("none"), // none | pb | sepia | negativo | blur | nitidez | vintage
   inputWidth: integer("input_width").notNull().default(1024),
   inputHeight: integer("input_height").notNull().default(1024),
   outputWidth: integer("output_width").notNull().default(512),
@@ -109,6 +110,7 @@ export const botCommands = pgTable("bot_commands", {
   hotReloadable: boolean("hot_reloadable").notNull().default(false),
   cooldownSec: integer("cooldown_sec").notNull().default(3),
   usageCount: integer("usage_count").notNull().default(0),
+  versionAdded: text("version_added").notNull().default("2.8.1"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -123,6 +125,7 @@ export const startupRoutines = pgTable("startup_routines", {
   lastStatus: text("last_status").notNull().default("ok"), // ok | warn | skipped | idle
   lastDurationMs: integer("last_duration_ms").notNull().default(0),
   lastDetail: text("last_detail").notNull().default(""),
+  versionAdded: text("version_added").notNull().default("3.0.0"),
   lastRunAt: timestamp("last_run_at", { withTimezone: true }),
 });
 
@@ -183,4 +186,32 @@ export const activityLogs = pgTable("activity_logs", {
   source: text("source").notNull().default("supervisor"),
   message: text("message").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const reminders = pgTable("reminders", {
+  id: serial("id").primaryKey(),
+  reminderKey: text("reminder_key").notNull().unique(),
+  text: text("text").notNull(),
+  fireAt: timestamp("fire_at", { withTimezone: true }).notNull(),
+  groupJid: text("group_jid").notNull().default(""),
+  groupName: text("group_name").notNull().default(""),
+  requester: text("requester").notNull().default("Andrey"),
+  status: text("status").notNull().default("pending"), // pending | sent | cancelled
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const aiProviders = pgTable("ai_providers", {
+  id: serial("id").primaryKey(),
+  providerId: text("provider_id").notNull().unique(), // groq | gemini | openrouter | mistral | nvidia | sambanova
+  label: text("label").notNull(),
+  description: text("description").notNull().default(""),
+  hasKey: boolean("has_key").notNull().default(false),
+  keyPreview: text("key_preview").notNull().default(""),
+  enabled: boolean("enabled").notNull().default(true),
+  supportsVision: boolean("supports_vision").notNull().default(false),
+  lastStatus: text("last_status").notNull().default("idle"), // idle | ok | error
+  lastLatencyMs: integer("last_latency_ms").notNull().default(0),
+  lastError: text("last_error").notNull().default(""),
+  modelsCount: integer("models_count").notNull().default(0),
+  lastTestedAt: timestamp("last_tested_at", { withTimezone: true }),
 });
