@@ -26,7 +26,7 @@ const COMMAND_EMOJI = {
   ia: '🤖', p: '🔎', menu: '📋', ajuda: '❓', sobre: 'ℹ️', ping: '📡', hora: '⏰', data: '📅', ola: '👋', contato: '👤',
   bemvindo: '👋', avisodeatualizacao: '🆙',
   fcirc: '⭕', fcheia: '🔲', fqc: '💬', fmeme: '😂', toimg: '🖼️',
-  tempos: '⏱️', novidades: '🆕', status: '🩺', atualizar: '🔄',
+  tempos: '⏱️', musica: '🎵', revelar: '👁️', linkgrupo: '🔗',
   todos: '📣', sorteio: '🎟️', enquete: '📊', dado: '🎲', moeda: '🪙',
   clima: '🌤️', cotacao: '💱', resumo: '📑',
   calc: '🧮', traduz: '🌐', senha: '🔐', qrcode: '🔳',

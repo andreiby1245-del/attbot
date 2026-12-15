@@ -225,6 +225,43 @@ export function formatUptime(seconds) {
   return [d ? `${d}d` : '', h ? `${h}h` : '', `${m}m`].filter(Boolean).join(' ');
 }
 
+// ───────── v3.1.1 — Medição de internet (sem expor status do PC) ─────────
+export async function measureNetwork() {
+  const result = { pingMs: null, downMbps: null, upMbps: null };
+  // Ping: mede ida-e-volta em um endpoint leve
+  try {
+    const started = performance.now();
+    const res = await fetch('https://www.gstatic.com/generate_204', { signal: AbortSignal.timeout(5000), cache: 'no-store' });
+    await res.arrayBuffer().catch(() => {});
+    result.pingMs = Math.max(1, Math.round(performance.now() - started));
+  } catch {
+    try {
+      const started = performance.now();
+      await fetch('https://cloudflare.com/cdn-cgi/trace', { signal: AbortSignal.timeout(5000), cache: 'no-store' });
+      result.pingMs = Math.max(1, Math.round(performance.now() - started));
+    } catch {}
+  }
+  // Download: ~1MB (Cloudflare speed endpoint público)
+  try {
+    const bytes = 1_000_000;
+    const started = performance.now();
+    const res = await fetch(`https://speed.cloudflare.com/__down?bytes=${bytes}`, { signal: AbortSignal.timeout(10000), cache: 'no-store' });
+    const buf = await res.arrayBuffer();
+    const sec = (performance.now() - started) / 1000;
+    if (sec > 0 && buf.byteLength > 1000) {
+      result.downMbps = Math.round(((buf.byteLength * 8) / sec / 1_000_000) * 10) / 10;
+    }
+  } catch {}
+  return result;
+}
+
+export function formatNetworkLine(net = {}) {
+  const parts = [];
+  if (net.pingMs != null) parts.push(`ping *${net.pingMs} ms*`);
+  if (net.downMbps != null) parts.push(`download *${net.downMbps} Mbps*`);
+  return parts.length ? parts.join(' · ') : 'indisponível no momento';
+}
+
 // ───────── v3.1.0 — Calculadora segura (!calc) ─────────
 export function safeCalc(rawExpr) {
   let expr = String(rawExpr || '').trim().slice(0, 120);

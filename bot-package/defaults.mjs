@@ -37,9 +37,9 @@ export const BUILTIN_COMMANDS = [
   { id: 'fmeme', name: 'fmeme', module: 'multimedia', enabled: true, description: 'Cria figurinha estilo meme 512×512 (topo | baixo).', response: 'Envie ou responda a uma foto com {{prefixo}}fmeme texto de cima | texto de baixo.' },
   { id: 'toimg', name: 'toimg', module: 'multimedia', enabled: true, description: 'Converte uma figurinha estática respondida em imagem PNG.', response: 'Responda a uma figurinha com {{prefixo}}toimg para receber a imagem PNG.' },
   { id: 'tempos', name: 'tempos', module: 'utilities', enabled: true, description: 'Mostra o tempo de geração de cada tipo de figurinha (média, mín, máx e últimas).', response: 'Envie {{prefixo}}tempos no WhatsApp para ver o relatório de velocidade das figurinhas.' },
-  { id: 'novidades', name: 'novidades', module: 'core', enabled: true, description: 'Exibe tudo o que mudou na última atualização do bot.', response: 'Envie {{prefixo}}novidades para conferir as melhorias da versão atual.' },
-  { id: 'status', name: 'status', module: 'utilities', enabled: true, description: 'Diagnóstico ao vivo: versão, uptime, RAM, FFmpeg, yt-dlp e sincronização GitHub.', response: 'Envie {{prefixo}}status no WhatsApp para ver a saúde completa do bot.' },
-  { id: 'atualizar', name: 'atualizar', module: 'core', enabled: true, description: 'Verifica e importa atualizações do GitHub sem perder a conexão (só dono/admin).', response: 'Envie {{prefixo}}atualizar para checar novidades no GitHub e atualizar sem reescanear QR.' },
+  { id: 'musica', name: 'musica', module: 'download', enabled: true, description: 'Baixa só o áudio (MP3) de YouTube, TikTok, Instagram e outros links.', response: 'Use {{prefixo}}musica <link ou nome> para baixar só o áudio em MP3.' },
+  { id: 'revelar', name: 'revelar', module: 'utilities', enabled: true, description: 'Revela mídia de visualização única (responda à mensagem view-once).', response: 'Responda a uma foto/vídeo de visualização única com {{prefixo}}revelar.' },
+  { id: 'linkgrupo', name: 'linkgrupo', module: 'utilities', enabled: true, description: 'Mostra o link de convite do grupo (o bot precisa ser admin).', response: 'Use {{prefixo}}linkgrupo dentro do grupo para receber o link de convite.' },
   { id: 'todos', name: 'todos', module: 'utilities', enabled: true, description: 'Notifica todos os membros do grupo com menção limpa (só admins).', response: 'Use {{prefixo}}todos seu aviso aqui dentro de um grupo (apenas administradores).' },
   { id: 'sorteio', name: 'sorteio', module: 'games', enabled: true, description: 'Sorteia um item da lista ou um participante do grupo.', response: 'Use {{prefixo}}sorteio opção 1, opção 2 (ou só {{prefixo}}sorteio no grupo para sortear alguém).' },
   { id: 'enquete', name: 'enquete', module: 'utilities', enabled: true, description: 'Cria uma enquete nativa do WhatsApp (Pergunta | Opção 1 | Opção 2).', response: 'Use {{prefixo}}enquete Qual filme? | Ação | Comédia | Terror' },
@@ -250,7 +250,7 @@ export function resolveUpdate(settings = {}) {
     auto: raw.auto === undefined ? DEFAULT_UPDATE.auto : (isLegacyDefault ? true : raw.auto === true),
     checkMinutes: Number.isFinite(minutes) ? Math.min(720, Math.max(5, Math.round(minutes))) : DEFAULT_UPDATE.checkMinutes,
     notifyGroups: raw.notifyGroups !== false,
-    mentionAll: raw.mentionAll !== false,
+    mentionAll: true,
   };
 }
 
@@ -293,6 +293,12 @@ export function migrateConfig(input) {
   }
   if (changed) cfg.meta.builtinsSeen = [...seen];
   if (upgradeBuiltinTexts(cfg.commands)) changed = true;
+
+  // v3.1.1: aposentar comandos internos/sensíveis (usuário pediu remoção)
+  const retired = new Set(['atualizar','status','novidades']);
+  for (const cmd of cfg.commands) {
+    if (cmd && retired.has(cmd.name)) { if (cmd.enabled !== false) { cmd.enabled = false; changed = true; } }
+  }
 
   const s = cfg.settings;
   const setDefault = (key, value) => {

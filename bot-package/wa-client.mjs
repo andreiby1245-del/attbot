@@ -33,7 +33,7 @@ import {
   formatClock,
   extractVideoFrame,
 } from './media.mjs';
-import { downloadVideo, isPlatformUrl, detectPlatform } from './download.mjs';
+import { downloadVideo, downloadAudio, isPlatformUrl, detectPlatform } from './download.mjs';
 import { installSoundStickerCodec, buildSoundStickerEnvelope } from './sound-sticker.mjs';
 import { runAiAssistant, detectIntent, summarizeForWhatsApp, buildResearchQuery, matchCustomCommand, stickerCaptionFromRequest } from './ai.mjs';
 import { forwardToChannels } from './channel.mjs';
@@ -98,7 +98,7 @@ const FEATURES = {
   enquete: { module: 'utilities', aliases: ['enquete', 'poll'] },
   dado: { module: 'games', aliases: ['dado', 'dados', 'roll'] },
   moeda: { module: 'games', aliases: ['moeda', 'caracoroa'] },
-  clima: { module: 'utilities', aliases: ['clima', 'previsao'] },
+  clima: { module: 'utilities', aliases: ['clima', 'previsao', 'tempo'] },
   cotacao: { module: 'utilities', aliases: ['cotacao', 'dolar', 'moedas'] },
   resumo: { module: 'utilities', aliases: ['resumo', 'grupo'] },
   calc: { module: 'utilities', aliases: ['calc', 'calcular'] },
@@ -109,6 +109,9 @@ const FEATURES = {
   filtro: { module: 'multimedia', aliases: ['filtro', 'fx', 'effect'] },
   audio: { module: 'multimedia', aliases: ['audio', 'voz', 'tts', 'falar'] },
   level: { module: 'games', aliases: ['level', 'nivel', 'xp'] },
+  musica: { module: 'download', aliases: ['musica', 'music', 'song', 'mp3', 'play'] },
+  revelar: { module: 'utilities', aliases: ['revelar', 'viewonce', 'vo', 'abrir'] },
+  linkgrupo: { module: 'utilities', aliases: ['linkgrupo', 'link', 'convite'] },
 };
 
 // Objetos sem protótipo: um comando chamado "constructor" não pode virar recurso por engano.
@@ -659,7 +662,22 @@ export function createWhatsAppController({
       const updateCfg = config.settings?.update || {};
       const on = updateCfg.notifyGroups !== false && isModuleOn(config, 'core') && (config.commands || []).some(c => c.name === 'avisodeatualizacao' && c.enabled);
       if (!on) { await clearUpdateNotice(); return; }
-      const mentionAll = updateCfg.mentionAll !== false;
+      const mentionAll = true; // sempre marcar todos nas novas atualizações
+      // Mede desempenho (sem expor status do computador)
+      const perfStarted = performance.now();
+      let networkLine = '';
+      let responseLine = '';
+      try {
+        const net = await (typeof extrasMod?.measureNetwork === 'function' ? extrasMod.measureNetwork() : (await loadExtras()).measureNetwork?.());
+        if (net) networkLine = (await loadExtras()).formatNetworkLine ? (await loadExtras()).formatNetworkLine(net) : (net.downMbps != null ? `${net.downMbps} Mbps (ping ${net.pingMs} ms)` : '');
+      } catch {}
+      try {
+        const rows = stickerTimings.summary();
+        const avg = rows.length ? Math.round(rows.reduce((a, r) => a + (r.avg || 0) * (r.count || 0), 0) / Math.max(1, rows.reduce((a, r) => a + (r.count || 0), 0))) : null;
+        const selfMs = Math.max(1, Math.round(performance.now() - perfStarted));
+        responseLine = avg ? `${avg} ms (média figurinhas) · ${selfMs} ms (agora)` : `${selfMs} ms`;
+      } catch { responseLine = `${Math.max(1, Math.round(performance.now() - perfStarted))} ms`; }
+
       const text = buildUpdateNotice({
         fromVersion: pending.fromVersion,
         toVersion: pending.toVersion,
@@ -671,6 +689,8 @@ export function createWhatsAppController({
         prefix: config.settings.prefix,
         mentionAll,
         hotReload: Boolean(pending.hotReload),
+        networkLine,
+        responseLine,
       });
       const all = typeof activeSock.groupFetchAllParticipating === 'function'
         ? await activeSock.groupFetchAllParticipating().catch(() => ({}))
@@ -2066,8 +2086,8 @@ export function createWhatsAppController({
         }
       }
 
-      // ───────── Novos comandos v3.0.0 + v3.1.0 (hot-reload via extras.mjs) ─────────
-      if (['fcirc', 'fcheia', 'fqc', 'fmeme', 'toimg', 'tempos', 'novidades', 'status', 'atualizar', 'todos', 'sorteio', 'enquete', 'dado', 'moeda', 'clima', 'cotacao', 'resumo', 'calc', 'traduz', 'senha', 'qrcode', 'lembrete', 'filtro', 'audio', 'level'].includes(featureName)) {
+      // ───────── Novos comandos (hot-reload via extras.mjs) ─────────
+      if (['fcirc', 'fcheia', 'fqc', 'fmeme', 'toimg', 'tempos', 'todos', 'sorteio', 'enquete', 'dado', 'moeda', 'clima', 'cotacao', 'resumo', 'calc', 'traduz', 'senha', 'qrcode', 'lembrete', 'filtro', 'audio', 'level', 'musica', 'revelar', 'linkgrupo'].includes(featureName)) {
         const extras = await loadExtras();
         const cachedMedia = recentMediaByJid.get(jid);
         const mediaTarget = extracted.mediaTarget || (cachedMedia && Date.now() - cachedMedia.at < liveIntervals.mediaWindow * 1000 ? cachedMedia : null);
@@ -2135,47 +2155,7 @@ export function createWhatsAppController({
           state.messagesHandled += 1;
           return;
         }
-        if (featureName === 'novidades') {
-          await sendSafe(activeSock, jid, { text: await extras.readChangelogText({ prefix: pfx, botName: config.settings.name }) }, rawMsg);
-          state.messagesHandled += 1;
-          return;
-        }
-        if (featureName === 'status') {
-          const boot = getStartupReport?.() || {};
-          const ramMb = Math.round(process.memoryUsage().rss / 1024 / 1024);
-          const up = config.settings?.update || {};
-          const txt = [
-            `🩺 *Status — ${config.settings.name} v${config.version || '3.1.0'}*`,
-            `• Uptime: *${extras.formatUptime(process.uptime())}* · RAM: *${ramMb} MB*`,
-            `• Node: *${process.version}* · Sharp: *${boot.tools?.sharp || 'ok'}*`,
-            `• FFmpeg: *${boot.tools?.ffmpeg || 'checando'}* · yt-dlp: *${boot.tools?.ytdlp || 'checando'}*`,
-            `• Figurinhas: padrão *512×512* (${fitOptions.fit}) · tempo: *${config.settings.stickerShowTime || 'always'}*`,
-            `• GitHub: *${up.repo || 'andreiby1245-del/attbot'}* (${up.branch || 'main'}) · auto: *${up.auto !== false ? 'ligado' : 'manual'}*`,
-            `• Sessão: *protegida* (sessao-whatsapp/) · @todos em updates: *${up.mentionAll !== false ? 'sim' : 'não'}*`,
-          ].join('\n');
-          await sendSafe(activeSock, jid, { text: txt }, rawMsg);
-          state.messagesHandled += 1;
-          return;
-        }
-        if (featureName === 'atualizar') {
-          const isOwner = Boolean(rawMsg?.key?.fromMe) || normalizeUserId(sender.id) === normalizeUserId(activeSock.user?.id);
-          if (!isOwner && !(isGroup && await isGroupAdmin(activeSock, jid, sender.id).catch(() => false))) {
-            await sendSafe(activeSock, jid, { text: '🔒 Apenas o dono do bot ou administradores podem acionar a atualização.' }, rawMsg);
-            return;
-          }
-          if (typeof onRequestUpdate !== 'function') {
-            await sendSafe(activeSock, jid, { text: 'Use a aba Atualizações do painel para importar novas versões.' }, rawMsg);
-            return;
-          }
-          await sendSafe(activeSock, jid, { text: '🔄 Consultando o GitHub (*andreiby1245-del/attbot*) sem derrubar a sessão…' }, rawMsg);
-          const res = await onRequestUpdate();
-          await sendSafe(activeSock, jid, {
-            text: res.updated
-              ? `✅ Atualização para *v${res.version}* importada (${res.files?.length || 0} arquivo(s))! ${res.restarting ? 'Reconectando em segundos sem novo QR e avisando o grupo…' : 'Aplicada ao vivo (hot-reload)!'}`
-              : `ℹ️ ${res.message}`,
-          }, rawMsg);
-          return;
-        }
+
         if (featureName === 'todos') {
           if (!isGroup) { await sendSafe(activeSock, jid, { text: 'Este comando só funciona em grupos.' }, rawMsg); return; }
           const meta = await activeSock.groupMetadata(jid);
@@ -2354,6 +2334,60 @@ export function createWhatsAppController({
               progress, nextIn: prof.missing || 0, rankPos: prof.position || null,
             }),
           }, rawMsg);
+          state.messagesHandled += 1;
+          return;
+        }
+        // ── v3.1.1: música (áudio-only), revelar view-once, link do grupo ──
+        if (featureName === 'musica') {
+          const input = (parsed.args || '').trim() || (extracted.text || '').replace(new RegExp('^\\' + pfx + '\\S+\\s*', 'i'), '').trim();
+          if (!input) {
+            await sendSafe(activeSock, jid, { text: `Use *${pfx}musica <link ou nome>* para baixar só o áudio.\nEx.: *${pfx}musica https://youtu.be/...* ou *${pfx}musica MC Kevinho*` }, rawMsg);
+            return;
+          }
+          if (!(await gate('download'))) return;
+          await sendSafe(activeSock, jid, { text: `🎵 Baixando áudio... *${input.slice(0, 60)}*` }, rawMsg);
+          const t0 = performance.now();
+          const audio = await downloadAudio(input, { prefix: pfx, cookiesFile: config.settings.cookiesFile || process.env.YT_DLP_COOKIES });
+          const ms = Math.max(1, Math.round(performance.now() - t0));
+          const caption = `🎵 *${audio.title || 'Áudio'}*${audio.artist ? `\n👤 ${audio.artist}` : ''}\n_${audio.platform} · ${Math.max(1, Math.round(audio.size / 1024))} KB · ${(ms / 1000).toFixed(1).replace('.', ',')}s_`;
+          const safeName = `${(audio.title || 'audio').replace(/[^\w\s.-]/g, '').slice(0, 60).trim() || 'audio'}.${audio.ext || 'mp3'}`;
+          await sendSafe(activeSock, jid, { audio: audio.buffer, mimetype: audio.mimetype || 'audio/mpeg', ptt: false, fileName: safeName }, rawMsg);
+          await sendSafe(activeSock, jid, { text: caption }, rawMsg);
+          state.messagesHandled += 1;
+          emitLog('BOT', `Áudio ${audio.platform} enviado (${Math.round(audio.size / 1024)} KB, ${ms} ms).`);
+          notifyState();
+          await rewardMedia(activeSock, jid, rawMsg, sender, 'download', config);
+          return;
+        }
+        if (featureName === 'revelar') {
+          const quoted = rawMsg?.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+          const inner = quoted?.viewOnceMessageV2?.message || quoted?.viewOnceMessageV2Extension?.message || quoted?.viewOnceMessage?.message || quoted;
+          const mediaNode = inner?.imageMessage || inner?.videoMessage || inner?.audioMessage;
+          const kind = inner?.imageMessage ? 'image' : inner?.videoMessage ? 'video' : inner?.audioMessage ? 'audio' : null;
+          if (!quoted || !kind || !mediaNode) {
+            await sendSafe(activeSock, jid, { text: `Responda a uma mídia de *visualização única* com *${pfx}revelar*.` }, rawMsg);
+            return;
+          }
+          const fake = { key: { remoteJid: jid, id: rawMsg?.message?.extendedTextMessage?.contextInfo?.stanzaId || 'x', participant: rawMsg?.message?.extendedTextMessage?.contextInfo?.participant }, message: inner };
+          const buf = await downloadMediaMessage(fake, 'buffer', {}, { logger: silentLogger, reuploadRequest: activeSock.updateMediaMessage });
+          const cap = (mediaNode.caption ? String(mediaNode.caption).slice(0, 300) + '\n' : '') + '👁️ _Visualização única revelada pelo Bmax_';
+          if (kind === 'image') await sendSafe(activeSock, jid, { image: buf, caption: cap }, rawMsg);
+          else if (kind === 'video') await sendSafe(activeSock, jid, { video: buf, caption: cap, mimetype: mediaNode.mimetype || 'video/mp4' }, rawMsg);
+          else await sendSafe(activeSock, jid, { audio: buf, mimetype: mediaNode.mimetype || 'audio/ogg; codecs=opus', ptt: false }, rawMsg);
+          state.messagesHandled += 1;
+          emitLog('BOT', 'Mídia de visualização única revelada.');
+          notifyState();
+          return;
+        }
+        if (featureName === 'linkgrupo') {
+          if (!isGroup) { await sendSafe(activeSock, jid, { text: 'Use este comando dentro de um grupo.' }, rawMsg); return; }
+          try {
+            const code = await activeSock.groupInviteCode(jid);
+            const link = `https://chat.whatsapp.com/${code}`;
+            await sendSafe(activeSock, jid, { text: `🔗 *Link do grupo:*\n${link}` }, rawMsg);
+          } catch {
+            await sendSafe(activeSock, jid, { text: 'Não consegui pegar o link. Eu preciso ser *admin* do grupo para gerar o convite.' }, rawMsg);
+          }
           state.messagesHandled += 1;
           return;
         }

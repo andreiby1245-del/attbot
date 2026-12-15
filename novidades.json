@@ -1,0 +1,37 @@
+{
+  "version": "3.1.1",
+  "previousVersion": "3.0.0",
+  "releasedAt": "2026-12-16",
+  "repo": "andreiby1245-del/attbot",
+  "branch": "main",
+  "title": "Bmax 2.0 v3.1.1 — Música, figurinhas 512×512 em tudo, comandos fáceis e painel novo",
+  "summary": "Atualização focada no que o grupo usa: baixar só a música de vídeos, figurinhas no padrão 512×512 também no !fsa/!fsw/!f, comandos mais fáceis, aviso de atualização com tempo de resposta do bot + velocidade da internet e marcação de todo mundo.",
+  "highlights": [
+    "🎵 NOVO !musica: baixe só o áudio (MP3) de YouTube, TikTok, Instagram e outros links — ou pesquise pelo nome (ex.: !musica MC Kevinho).",
+    "📐 Figurinhas 100% padronizadas: !f, !fs, !fsa e !fsw agora saem no mesmo formato 512×512 (WebP/EXIF), com tempo de geração informado.",
+    "⚡ Aviso de atualização melhor: ao atualizar, o bot mostra o tempo de resposta dele e a velocidade da internet, e marca todo mundo (@todos) automaticamente.",
+    "🧰 Comandos mais fáceis: atalhos novos como !musica/!play, !linkgrupo/!link, !revelar (visualização única), !calc, !traduz, !senha, !qrcode, !lembrete, !filtro, !audio e !level.",
+    "🎨 Painel local com visual novo (v3.1): telemetria integrada, banner de atualização, sparkline de tempos e botões rápidos de importar/desfazer.",
+    "🔄 Atualização pelo GitHub continua automática e segura: sessão WhatsApp preservada, hot-reload quando possível e rollback se algo falhar."
+  ],
+  "newCommands": [
+    "!musica",
+    "!revelar",
+    "!linkgrupo",
+    "!calc",
+    "!traduz",
+    "!senha",
+    "!qrcode",
+    "!lembrete",
+    "!filtro",
+    "!audio",
+    "!level"
+  ],
+  "protectedPaths": [
+    "sessao-whatsapp/",
+    "config.json",
+    ".env",
+    "dados/",
+    "backups/"
+  ]
+}

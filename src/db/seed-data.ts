@@ -140,9 +140,6 @@ const SEED_COMMANDS = [
   { name: "fmeme", module: "multimedia", emoji: "😂", description: "Cria figurinha estilo meme 512×512 com texto no topo e embaixo.", usage: "!fmeme topo | baixo", response: "Envie uma foto com !fmeme topo | baixo.", aliases: "meme", isNew: true, hotReloadable: true, cooldownSec: 4, usageCount: 38 },
   { name: "toimg", module: "multimedia", emoji: "🖼️", description: "Converte uma figurinha estática respondida de volta para PNG.", usage: "!toimg (respondendo)", response: "Responda a uma figurinha estática com !toimg.", aliases: "parafoto, img", isNew: true, hotReloadable: true, cooldownSec: 4, usageCount: 29 },
   { name: "tempos", module: "utilities", emoji: "⏱️", description: "Relatório de tempo de geração de cada tipo de figurinha (média, mín, máx e últimas).", usage: "!tempos", response: "Exibe o relatório persistido em dados/tempos-figurinhas.json.", aliases: "tempo, latencia", isNew: true, hotReloadable: true, cooldownSec: 3, usageCount: 33 },
-  { name: "novidades", module: "core", emoji: "🆕", description: "Mostra o changelog completo da versão instalada (novidades.json).", usage: "!novidades", response: "Exibe as novidades da última versão.", aliases: "changelog, att", isNew: true, hotReloadable: true, cooldownSec: 3, usageCount: 47 },
-  { name: "status", module: "utilities", emoji: "🩺", description: "Diagnóstico completo: versão, uptime, RAM, FFmpeg, yt-dlp e GitHub.", usage: "!status", response: "Mostra a saúde ao vivo do bot.", aliases: "info, diag", isNew: true, hotReloadable: true, cooldownSec: 3, usageCount: 25 },
-  { name: "atualizar", module: "core", emoji: "🔄", description: "Verifica e importa atualizações do GitHub sem perder a conexão.", usage: "!atualizar", response: "Consulta andreiby1245-del/attbot e aplica com sessão protegida.", aliases: "update", isNew: true, adminOnly: true, hotReloadable: true, cooldownSec: 15, usageCount: 9 },
   { name: "todos", module: "utilities", emoji: "📣", description: "Notifica todos os membros do grupo com menção limpa (hidetag).", usage: "!todos aviso", response: "Marca todos os participantes do grupo.", aliases: "hidetag, marcar", isNew: true, adminOnly: true, hotReloadable: true, cooldownSec: 20, usageCount: 18 },
   { name: "sorteio", module: "games", emoji: "🎟️", description: "Sorteia um item de uma lista ou um participante do grupo.", usage: "!sorteio a, b, c", response: "Sorteia um vencedor aleatório.", aliases: "sortear", isNew: true, hotReloadable: true, cooldownSec: 3, usageCount: 31 },
   { name: "enquete", module: "utilities", emoji: "📊", description: "Cria uma enquete nativa do WhatsApp direto no chat.", usage: "!enquete Pergunta? | A | B", response: "Envia uma enquete nativa.", aliases: "poll", isNew: true, hotReloadable: true, cooldownSec: 5, usageCount: 22 },
@@ -151,6 +148,9 @@ const SEED_COMMANDS = [
   { name: "clima", module: "utilities", emoji: "🌤️", description: "Previsão do tempo atual de qualquer cidade (Open-Meteo, sem chave).", usage: "!clima São Paulo", response: "Consulta temperatura, sensação, umidade e vento.", aliases: "previsao", isNew: true, hotReloadable: true, cooldownSec: 5, usageCount: 27 },
   { name: "cotacao", module: "utilities", emoji: "💱", description: "Cotação ao vivo de Dólar, Euro e Bitcoin em BRL.", usage: "!cotacao", response: "Consulta USD, EUR e BTC em reais.", aliases: "dolar, moedas", isNew: true, hotReloadable: true, cooldownSec: 5, usageCount: 16 },
   { name: "resumo", module: "utilities", emoji: "📑", description: "Resumo do grupo: membros, admins, versão e top 3 do ranking.", usage: "!resumo", response: "Exibe o painel rápido do grupo.", aliases: "grupo", isNew: true, hotReloadable: true, cooldownSec: 5, usageCount: 21, versionAdded: "3.0.0" },
+  { name: "musica", module: "download", emoji: "🎵", description: "Baixa só o áudio (MP3) de um link ou pelo nome da música.", usage: "!musica <link ou nome>", response: "Envia o áudio em MP3.", aliases: "music, song, mp3, play", isNew: true, hotReloadable: true, cooldownSec: 10, usageCount: 0, versionAdded: "3.1.1" },
+  { name: "revelar", module: "utilities", emoji: "👁️", description: "Revela foto/vídeo de visualização única (responda à mídia).", usage: "!revelar (respondendo)", response: "Reenvia a mídia view-once.", aliases: "viewonce, vo, abrir", isNew: true, hotReloadable: true, cooldownSec: 4, usageCount: 0, versionAdded: "3.1.1" },
+  { name: "linkgrupo", module: "utilities", emoji: "🔗", description: "Envia o link de convite do grupo (bot precisa ser admin).", usage: "!linkgrupo", response: "Mostra o link do grupo.", aliases: "link, convite", isNew: true, hotReloadable: false, cooldownSec: 5, usageCount: 0, versionAdded: "3.1.1" },
   // 8 Novos comandos v3.1.0 (hot-reload)
   { name: "calc", module: "utilities", emoji: "🧮", description: "Calculadora segura e rápida (ex.: !calc (12+8)*3/2).", usage: "!calc (12+8)*3/2", response: "Calcula expressões com + - * / % e parênteses.", aliases: "calcular", isNew: true, hotReloadable: true, cooldownSec: 2, usageCount: 18, versionAdded: "3.1.0" },
   { name: "traduz", module: "utilities", emoji: "🌐", description: "Traduz texto PT→EN/ES/FR/IT/DE sem chave (MyMemory).", usage: "!traduz en Bom dia", response: "Traduz para o idioma pedido.", aliases: "traduzir, tr", isNew: true, hotReloadable: true, cooldownSec: 4, usageCount: 12, versionAdded: "3.1.0" },
@@ -237,7 +237,7 @@ export async function runSeed(): Promise<void> {
       author: "Andrey",
       prefix: "!",
       timezone: "America/Sao_Paulo",
-      currentVersion: "3.1.0",
+      currentVersion: "3.1.1",
       repoVersion: "2.8.1",
       repoSlug: "andreiby1245-del/attbot",
       repoBranch: "main",
@@ -352,9 +352,14 @@ export async function runSeed(): Promise<void> {
     ])
     .onConflictDoNothing({ target: reminders.reminderKey });
 
-  // Migração idempotente: eleva painel existente para v3.1.0 sem apagar personalizações
+  // Migração idempotente: eleva painel existente para v3.1.1 sem apagar personalizações
   const { eq: eqFn } = await import("drizzle-orm");
-  await db.update(botSettings).set({ currentVersion: "3.1.0" }).where(eqFn(botSettings.currentVersion, "3.0.0"));
+  await db.update(botSettings).set({ currentVersion: "3.1.1" }).where(eqFn(botSettings.currentVersion, "3.0.0"));
+  await db.update(botSettings).set({ currentVersion: "3.1.1" }).where(eqFn(botSettings.currentVersion, "3.1.0"));
+  // aposentar comandos removidos
+  for (const n of ["novidades","status","atualizar"]) {
+    await db.update(botCommands).set({ enabled: false, isNew: false }).where(eqFn(botCommands.name, n));
+  }
   const v30Names = ["fcirc", "fcheia", "fqc", "fmeme", "toimg", "tempos", "novidades", "status", "atualizar", "todos", "sorteio", "enquete", "dado", "moeda", "clima", "cotacao", "resumo"];
   for (const n of v30Names) {
     await db.update(botCommands).set({ versionAdded: "3.0.0" }).where(eqFn(botCommands.name, n));

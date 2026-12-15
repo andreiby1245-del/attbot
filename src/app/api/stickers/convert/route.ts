@@ -26,6 +26,9 @@ export async function POST(req: Request) {
     const mode = String(form.get("mode") || "image");
     const rawFit = String(form.get("fit") || settings.stickerFit || "contain") as StickerFitMode;
     const fit: StickerFitMode = ALLOWED_FITS.has(rawFit) ? rawFit : "contain";
+    const rawFilter = String(form.get("filter") || "none");
+    const allowedFilters = new Set(["none","pb","sepia","negativo","blur","nitidez","vintage"]);
+    const filter = (allowedFilters.has(rawFilter) ? rawFilter : "none") as "none"|"pb"|"sepia"|"negativo"|"blur"|"nitidez"|"vintage";
     const quality = Math.max(20, Math.min(92, Number(form.get("quality") || settings.stickerQuality || 72) || 72));
     const memeTop = String(form.get("memeTop") || "").trim().slice(0, 60);
     const memeBottom = String(form.get("memeBottom") || "").trim().slice(0, 60);
@@ -88,6 +91,7 @@ export async function POST(req: Request) {
         author: settings.stickerAuthor,
         memeTop,
         memeBottom,
+        filter,
       });
 
       if (memeTop || memeBottom) {
@@ -111,8 +115,9 @@ export async function POST(req: Request) {
         slug,
         title,
         command,
-        kind,
+        kind: (filter !== "none" && kind === "static") ? "filtered" : kind,
         fitMode: mode === "quote" ? "contain" : fit,
+        filterMode: mode === "quote" ? "none" : filter,
         inputWidth: result.inputWidth,
         inputHeight: result.inputHeight,
         outputWidth: result.outputWidth,

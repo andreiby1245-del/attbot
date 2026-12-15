@@ -355,8 +355,89 @@ export async function downloadDirectMp4(input) {
   return requestMp4(url, address, 0);
 }
 
+export async function downloadAudio(rawUrl, options = {}) {
+  const platform = detectPlatform(rawUrl);
+  const urlText = String(rawUrl || '').trim().split(/\s/)[0];
+  if (!urlText) {
+    throw new Error(`Use ${options.prefix || '!'}musica <link ou nome> para baixar o áudio em MP3.`);
+  }
+
+  // Se não for URL de plataforma, tenta busca por nome no YouTube (ytsearch1)
+  let target = urlText;
+  let isSearch = false;
+  try {
+    const u = new URL(urlText);
+    if (u.protocol !== 'https:' || u.username || u.password) throw new Error('bad');
+    target = u.toString();
+  } catch {
+    // busca por texto
+    isSearch = true;
+    target = `ytsearch1:${String(rawUrl || '').trim().slice(0, 120)}`;
+  }
+
+  const dir = await mkdtemp(join(tmpdir(), 'bmax-audio-'));
+  const outTemplate = join(dir, 'audio.%(ext)s');
+  const maxBytes = Math.min(MAX_VIDEO_BYTES, Math.max(1, Number(options.maxBytes) || MAX_VIDEO_BYTES));
+
+  try {
+    const args = [
+      '--no-playlist',
+      '--no-warnings',
+      '--no-progress',
+      '--socket-timeout', '12',
+      '--retries', '2',
+      '--max-filesize', String(Math.floor(maxBytes / (1024 * 1024))) + 'M',
+      '-x', '--audio-format', 'mp3', '--audio-quality', '0',
+      '-o', outTemplate,
+      '--restrict-filenames',
+      '--no-part',
+      '--print', 'after_move:%(title)s',
+      '--print', 'after_move:%(uploader)s',
+    ];
+    if (options.cookiesFile && existsSync(/* turbopackIgnore: true */ options.cookiesFile)) {
+      args.push('--cookies', options.cookiesFile);
+    }
+    args.push(target);
+
+    const { code, stderr, stdout } = await runYtDlp(args, options.timeout || 120_000, { directory: dir, maxBytes });
+    if (code !== 0) {
+      throw new Error(friendlyYtError(stderr || stdout, platform?.label || (isSearch ? 'YouTube' : 'site')));
+    }
+
+    const files = await readdir(dir);
+    const audioName = files.find(f => /\.(mp3|m4a|ogg|opus|wav)$/i.test(f));
+    if (!audioName) {
+      throw new Error('Não consegui extrair o áudio desse link. Tente outro link público.');
+    }
+    const filePath = join(dir, audioName);
+    const info = await stat(filePath);
+    if (info.size < 256) throw new Error('O áudio baixado ficou vazio. Tente outro link.');
+    if (info.size > maxBytes) {
+      throw new Error(`O áudio tem ${(info.size / (1024 * 1024)).toFixed(1)} MB (limite ${Math.round(maxBytes / (1024 * 1024))} MB). Tente um trecho mais curto.`);
+    }
+    const buffer = await readFile(filePath);
+    const lines = String(stdout || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const title = (lines[lines.length - 2] || lines[lines.length - 1] || '').replace(/[\r\n\u0000-\u001f]/g, ' ').slice(0, 90);
+    const artist = (lines.length >= 2 ? lines[lines.length - 1] : '').replace(/[\r\n\u0000-\u001f]/g, ' ').slice(0, 60);
+
+    return {
+      buffer,
+      size: info.size,
+      platform: platform?.label || (isSearch ? 'YouTube' : 'Link'),
+      platformId: platform?.id || (isSearch ? 'youtube' : 'direct'),
+      title: title || 'Áudio',
+      artist: artist && artist !== title ? artist : '',
+      url: urlText,
+      ext: audioName.split('.').pop() || 'mp3',
+      mimetype: audioName.endsWith('.m4a') ? 'audio/mp4' : audioName.endsWith('.ogg') || audioName.endsWith('.opus') ? 'audio/ogg; codecs=opus' : 'audio/mpeg',
+    };
+  } finally {
+    try { await rm(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 }); } catch {}
+  }
+}
+
 export async function downloadVideo(rawUrl, options = {}) {
-  const text = String(rawUrl || '').trim().split(/\s/)[0];
+  const text = String(rawUrl || '').trim().split(/\\s/)[0];
   if (!text) {
     throw new Error(
       `Envie o link do vídeo.\n` +
