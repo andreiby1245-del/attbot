@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-sans), "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+* {
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+html,
+body {
+  background-color: #0a0e0c;
+  color: #f2f6f3;
+}
+
+/* Fundo quadriculado sutil para visualizar transparência real de figurinhas 512×512 */
+.checkerboard {
+  background-color: #121915;
+  background-image:
+    linear-gradient(45deg, #1b241f 25%, transparent 25%),
+    linear-gradient(-45deg, #1b241f 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #1b241f 75%),
+    linear-gradient(-45deg, transparent 75%, #1b241f 75%);
+  background-size: 18px 18px;
+  background-position: 0 0, 0 9px, 9px -9px, -9px 0;
+}
+
+/* Scrollbar discreta */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(182, 237, 133, 0.35);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
