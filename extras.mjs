@@ -222,3 +222,314 @@ export function formatUptime(seconds) {
   const m = Math.floor((s % 3600) / 60);
   return [d ? `${d}d` : '', h ? `${h}h` : '', `${m}m`].filter(Boolean).join(' ');
 }
+
+// ───────────────────────── v3.1.0 — novas funções ─────────────────────────
+
+/** QR Code PNG 512×512 a partir de texto/link (!qr). */
+export async function makeQrPng(text) {
+  const clean = String(text || '').trim().slice(0, 600);
+  if (!clean) throw new Error('Escreva o texto ou link: !qr https://github.com/andreiby1245-del/attbot');
+  // Import preguiçoso: o módulo carrega mesmo se o npm install ainda não rodou.
+  const QRCode = (await import('qrcode')).default;
+  const png = await QRCode.toBuffer(clean, {
+    type: 'png',
+    width: 512,
+    margin: 2,
+    errorCorrectionLevel: 'M',
+    color: { dark: '#0B0F0E', light: '#FFFFFF' },
+  });
+  return png;
+}
+
+/** Tradução gratuita via MyMemory (!traduzir pt|en texto). */
+export async function translateText(raw) {
+  const input = String(raw || '').trim();
+  const pairMatch = input.match(/^([a-z]{2}(?:-[A-Za-z]{2})?)\s*\|\s*([a-z]{2}(?:-[A-Za-z]{2})?)\s+([\s\S]+)$/i);
+  let from = 'pt';
+  let to = 'en';
+  let text = input;
+  if (pairMatch) {
+    from = pairMatch[1].toLowerCase();
+    to = pairMatch[2].toLowerCase();
+    text = pairMatch[3];
+  } else if (/^en\s+/i.test(input) && !/[àáâãçéêíóôõúü]/i.test(input)) {
+    from = 'en';
+    to = 'pt';
+    text = input.replace(/^en\s+/i, '');
+  }
+  text = text.trim().slice(0, 480);
+  if (!text) throw new Error('Use !traduzir sua frase (pt→en) ou !traduzir en|pt your sentence.');
+  const res = await fetch(
+    `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${encodeURIComponent(from)}|${encodeURIComponent(to)}`,
+    { signal: AbortSignal.timeout(8000), headers: { 'User-Agent': 'bmax-bot/3.1' } }
+  );
+  if (!res.ok) throw new Error('Serviço de tradução indisponível agora.');
+  const json = await res.json();
+  const translated = String(json?.responseData?.translatedText || '').trim();
+  if (!translated || /MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(translated)) {
+    throw new Error('Não consegui traduzir agora (limite diário do serviço gratuito). Tente mais tarde.');
+  }
+  return `🌐 *Tradução (${from} → ${to}):*\n\n${translated.slice(0, 900)}`;
+}
+
+/** Resumo da Wikipédia em português (!wiki). */
+export async function wikiSummary(raw) {
+  const query = String(raw || '').trim().slice(0, 90);
+  if (!query) throw new Error('Use !wiki assunto — ex.: !wiki Buraco negro');
+  const searchRes = await fetch(
+    `https://pt.wikipedia.org/w/rest.php/v1/search/title?q=${encodeURIComponent(query)}&limit=1`,
+    { signal: AbortSignal.timeout(8000), headers: { 'User-Agent': 'bmax-bot/3.1 (WhatsApp bot)' } }
+  );
+  if (!searchRes.ok) throw new Error('Wikipédia indisponível agora.');
+  const search = await searchRes.json();
+  const page = search?.pages?.[0];
+  if (!page) return `Não encontrei "*${query}*" na Wikipédia em português.`;
+  const sumRes = await fetch(
+    `https://pt.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(page.title)}`,
+    { signal: AbortSignal.timeout(8000), headers: { 'User-Agent': 'bmax-bot/3.1 (WhatsApp bot)' } }
+  );
+  if (!sumRes.ok) throw new Error('Não consegui ler o artigo agora.');
+  const sum = await sumRes.json();
+  const extract = String(sum?.extract || '').trim();
+  if (!extract) return `Não encontrei resumo para "*${page.title}*".`;
+  const url = sum?.content_urls?.desktop?.page || `https://pt.wikipedia.org/wiki/${encodeURIComponent(page.title)}`;
+  return `📚 *${sum.title || page.title}*\n\n${extract.slice(0, 1100)}\n\n🔗 ${url}`;
+}
+
+/** Calculadora segura sem eval (!calc). Shunting-yard com + - * / % ^ ( ) e vírgula decimal. */
+export function safeCalc(raw) {
+  const expr = String(raw || '').replace(/\s+/g, '').replace(/,/g, '.').replace(/x/gi, '*').slice(0, 120);
+  if (!expr) throw new Error('Use !calc expressão — ex.: !calc (12+8)*3/2');
+  if (!/^[0-9+\-*/%^().]+$/.test(expr)) throw new Error('Só aceito números e + - * / % ^ ( ).');
+  const tokens = expr.match(/(\d+\.?\d*|\.\d+|[+\-*/%^()])/g) || [];
+  const prec = { '+': 1, '-': 1, '*': 2, '/': 2, '%': 2, '^': 3 };
+  const out = [];
+  const ops = [];
+  let prevType = 'start';
+  for (const t of tokens) {
+    if (/^[\d.]/.test(t)) {
+      out.push(Number(t));
+      prevType = 'num';
+    } else if (t === '(') {
+      ops.push(t);
+      prevType = '(';
+    } else if (t === ')') {
+      while (ops.length && ops[ops.length - 1] !== '(') out.push(ops.pop());
+      if (!ops.length) throw new Error('Parênteses desbalanceados.');
+      ops.pop();
+      prevType = 'num';
+    } else {
+      if (t === '-' && (prevType === 'start' || prevType === '(' || prevType === 'op')) out.push(0);
+      while (ops.length && ops[ops.length - 1] !== '(' && prec[ops[ops.length - 1]] >= prec[t] && t !== '^') {
+        out.push(ops.pop());
+      }
+      ops.push(t);
+      prevType = 'op';
+    }
+  }
+  while (ops.length) {
+    const op = ops.pop();
+    if (op === '(') throw new Error('Parênteses desbalanceados.');
+    out.push(op);
+  }
+  const stack = [];
+  for (const t of out) {
+    if (typeof t === 'number') { stack.push(t); continue; }
+    const b = stack.pop();
+    const a = stack.pop();
+    if (a === undefined || b === undefined) throw new Error('Expressão inválida.');
+    let r;
+    if (t === '+') r = a + b;
+    else if (t === '-') r = a - b;
+    else if (t === '*') r = a * b;
+    else if (t === '/') { if (b === 0) throw new Error('Divisão por zero.'); r = a / b; }
+    else if (t === '%') { if (b === 0) throw new Error('Módulo por zero.'); r = a % b; }
+    else r = Math.pow(a, b);
+    if (!Number.isFinite(r)) throw new Error('Resultado fora do limite numérico.');
+    stack.push(r);
+  }
+  if (stack.length !== 1) throw new Error('Expressão inválida.');
+  const value = stack[0];
+  const pretty = Number.isInteger(value) ? String(value) : value.toFixed(6).replace(/\.?0+$/, '').replace('.', ',');
+  return `🧮 *${expr.replace(/\*/g, '×').replace(/\//g, '÷')}* = *${pretty}*`;
+}
+
+/** Encurtador de links gratuito (!encurtar). is.gd com fallback TinyURL. */
+export async function shortenUrl(raw) {
+  const input = String(raw || '').trim().split(/\s+/)[0];
+  let url;
+  try { url = new URL(input); } catch { throw new Error('Envie um link válido: !encurtar https://exemplo.com/pagina-longa'); }
+  if (!/^https?:$/.test(url.protocol)) throw new Error('Só aceito links http:// ou https://.');
+  if (url.hostname.length < 4) throw new Error('Link muito curto para encurtar.');
+  try {
+    const res = await fetch(`https://is.gd/create.php?format=simple&url=${encodeURIComponent(url.toString())}`, {
+      signal: AbortSignal.timeout(8000),
+      headers: { 'User-Agent': 'bmax-bot/3.1' },
+    });
+    const body = (await res.text()).trim();
+    if (res.ok && /^https:\/\/is\.gd\/\w+$/i.test(body)) return `🔗 *Link curto:* ${body}\n_Original: ${url.hostname}_`;
+  } catch {}
+  const res2 = await fetch(`https://tinyurl.com/api-create.php?url=${encodeURIComponent(url.toString())}`, {
+    signal: AbortSignal.timeout(8000),
+    headers: { 'User-Agent': 'bmax-bot/3.1' },
+  });
+  const body2 = (await res2.text()).trim();
+  if (!res2.ok || !/^https?:\/\/tinyurl\.com\/\w+$/i.test(body2)) throw new Error('Não consegui encurtar esse link agora.');
+  return `🔗 *Link curto:* ${body2}\n_Original: ${url.hostname}_`;
+}
+
+/** Manchetes do Google News Brasil (!noticias [tema]). */
+export async function fetchNews(raw) {
+  const topic = String(raw || '').trim().slice(0, 60);
+  const url = topic
+    ? `https://news.google.com/rss/search?q=${encodeURIComponent(topic)}&hl=pt-BR&gl=BR&ceid=BR:pt-419`
+    : 'https://news.google.com/rss?hl=pt-BR&gl=BR&ceid=BR:pt-419';
+  const res = await fetch(url, { signal: AbortSignal.timeout(9000), headers: { 'User-Agent': 'bmax-bot/3.1' } });
+  if (!res.ok) throw new Error('Feed de notícias indisponível agora.');
+  const xml = await res.text();
+  const items = [...xml.matchAll(/<item>[\s\S]*?<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>[\s\S]*?<link>([\s\S]*?)<\/link>/g)]
+    .slice(0, 6)
+    .map(m => ({
+      title: m[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim(),
+      link: m[2].trim(),
+    }))
+    .filter(i => i.title);
+  if (!items.length) return topic ? `Nenhuma manchete encontrada para "*${topic}*".` : 'Nenhuma manchete disponível agora.';
+  const head = topic ? `📰 *Notícias sobre "${topic}"*` : '📰 *Manchetes do Brasil agora*';
+  return `${head}\n\n${items.map((i, n) => `${n + 1}. ${i.title.slice(0, 140)}\n   ${i.link}`).join('\n\n')}`;
+}
+
+const JOKES = [
+  'Por que o programmer foi ao oculista? Porque não conseguia dar um *C#* no código. 😎',
+  'O Wi-Fi do grupo caiu? Relaxa: eu continuo aqui pelo 4G do dono. 📶',
+  'Qual é o cúmulo da figurinha? Ser animada e mesmo assim ninguém reagir. 🎞️',
+  'Me pediram uma piada de bot. Eu respondi: *404 humor not found*. 🤖',
+  'Por que o café não usa WhatsApp? Porque ele já tem *expresso*. ☕',
+  'O gato digitou no teclado e criou 12 figurinhas. Agora é moderador. 🐱',
+  'Qual o jogo favorito do servidor? *Ping*-pong. 🏓',
+  'Fui atualizar e voltei mais rápido que o boleto vencendo. ⚡',
+  'Por que a capivara usa fone? Porque ela é *lo-fi* de natureza. 🎧',
+  'Meu dono disse "só mais uma figurinha" há 3 horas. Socorro. 🆘',
+  'O que o zero disse pro oito? Belo cinto! 0️⃣',
+  'Por que o foguete não usa elevador? Porque ele prefere *decolar*. 🚀',
+  'A figurinha pediu férias: disse que estava *colada* demais no grupo. 🩹',
+  'Qual é o aplicativo do padeiro? *Pão*-gram. 🍞',
+  'Eu não durmo: fico em *stand-by* sonhando com WebP 512×512. 💤',
+];
+
+const QUOTES = [
+  '“A melhor hora para plantar uma árvore foi há 20 anos. A segunda melhor é agora.” 🌱',
+  '“Feito é melhor que perfeito — mas feito com carinho é melhor ainda.” ✨',
+  '“Disciplina é escolher entre o que você quer agora e o que você quer mais.” 🎯',
+  '“Quem caminha sozinho vai mais rápido; quem caminha junto vai mais longe.” 🤝',
+  '“O sucesso é a soma de pequenos esforços repetidos dia após dia.” 🧱',
+  '“Não espere o momento perfeito: pegue o momento e torne-o perfeito.” ⚡',
+  '“A persistência realiza o impossível.” 🏔️',
+  '“Sua única competição é quem você foi ontem.” 🪞',
+  '“Grandes jornadas começam com um único passo — e um !menu.” 🚶',
+  '“Cair faz parte. Levantar é a arte.” 🥋',
+];
+
+export function randomJoke() {
+  return `😂 *Piada do Bmax:*\n\n${JOKES[Math.floor(Math.random() * JOKES.length)]}`;
+}
+
+export function randomQuote() {
+  return `💡 *Frase do dia:*\n\n${QUOTES[Math.floor(Math.random() * QUOTES.length)]}`;
+}
+
+/** Inspeciona uma figurinha WebP: dimensões reais, animação, peso e EXIF (!infofig). */
+export async function inspectSticker(buffer) {
+  const meta = await sharp(buffer, { animated: false }).metadata();
+  let exif = null;
+  const idx = buffer.indexOf('EXIF');
+  if (idx >= 0 && idx + 8 < buffer.length) {
+    const jsonStart = buffer.indexOf('{', idx);
+    const jsonEnd = buffer.indexOf('}', jsonStart);
+    if (jsonStart > 0 && jsonEnd > jsonStart) {
+      try { exif = JSON.parse(buffer.subarray(jsonStart, jsonEnd + 1).toString('utf8')); } catch {}
+    }
+  }
+  const w = meta.width ?? 0;
+  const h = meta.height ?? 0;
+  const standard = w === 512 && h === 512;
+  const lines = [
+    '🔎 *Inspeção da figurinha*',
+    `• Dimensões reais: *${w}×${h}* ${standard ? '✅ padrão WhatsApp' : '⚠️ fora do padrão 512×512'}`,
+    `• Formato: *${meta.format || 'webp'}* · ${meta.pages && meta.pages > 1 ? `animada (${meta.pages} quadros)` : 'estática'}`,
+    `• Peso: *${Math.max(1, Math.round(buffer.length / 1024))} KB*`,
+    `• Alpha (transparência): *${meta.hasAlpha ? 'sim' : 'não'}*`,
+  ];
+  if (exif) {
+    lines.push(`• Pacote: *${exif['sticker-pack-name'] || '—'}* · Autoria: *${exif['sticker-pack-publisher'] || '—'}*`);
+    if (exif['sticker-width']) lines.push(`• EXIF declara: *${exif['sticker-width']}×${exif['sticker-height']}*`);
+    if (Array.isArray(exif.emojis) && exif.emojis.length) lines.push(`• Emojis: ${exif.emojis.join(' ')}`);
+  } else {
+    lines.push('• EXIF: _sem metadados de pacote_');
+  }
+  return lines.join('\n');
+}
+
+/** Clima expandido: atual + previsão dos próximos 3 dias (!clima cidade). */
+export async function fetchWeatherForecast(city) {
+  const query = String(city || '').trim().replace(/\s+semana$/i, '').slice(0, 80);
+  if (!query) return 'Use *!clima cidade* — ex.: *!clima São Paulo*';
+  const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=1&language=pt&format=json`, { signal: AbortSignal.timeout(7000) });
+  if (!geoRes.ok) throw new Error('Serviço de clima indisponível no momento.');
+  const place = (await geoRes.json())?.results?.[0];
+  if (!place) return `Não encontrei a cidade "*${query}*".`;
+  const wxRes = await fetch(
+    `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=4`,
+    { signal: AbortSignal.timeout(8000) }
+  );
+  if (!wxRes.ok) throw new Error('Não consegui consultar a previsão agora.');
+  const wx = await wxRes.json();
+  const c = wx?.current || {};
+  const codes = { 0: 'Céu limpo ☀️', 1: 'Poucas nuvens 🌤️', 2: 'Parcialmente nublado ⛅', 3: 'Nublado ☁️', 45: 'Neblina 🌫️', 51: 'Garoa 🌦️', 61: 'Chuva leve 🌧️', 63: 'Chuva 🌧️', 65: 'Chuva forte ⛈️', 80: 'Pancadas 🌦️', 95: 'Tempestade ⛈️' };
+  const lines = [
+    `🌤️ *Clima em ${place.name}${place.admin1 ? ', ' + place.admin1 : ''}*`,
+    `• Agora: ${codes[c.weather_code] || 'Variável 🌡️'} · *${c.temperature_2m ?? '-'}°C* (sensação ${c.apparent_temperature ?? '-'}°C)`,
+    `• Umidade *${c.relative_humidity_2m ?? '-'}%* · vento *${c.wind_speed_10m ?? '-'} km/h*`,
+  ];
+  const d = wx?.daily;
+  if (d?.time?.length) {
+    lines.push('', '📅 *Próximos dias:*');
+    for (let i = 1; i < Math.min(4, d.time.length); i++) {
+      const day = new Date(`${d.time[i]}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit' });
+      const rain = d.precipitation_probability_max?.[i];
+      lines.push(`• ${day}: ${Math.round(d.temperature_2m_min[i])}°–${Math.round(d.temperature_2m_max[i])}°C${rain != null ? ` · chuva ${rain}%` : ''}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+/** Cotação expandida: escolhe moeda ou lista ampliada (!cotacao [usd|eur|btc|eth|ars|todas]). */
+export async function fetchQuotesExpanded(raw) {
+  const arg = String(raw || '').trim().toLowerCase();
+  const map = {
+    usd: ['USDBRL', 'Dólar (USD)'],
+    dolar: ['USDBRL', 'Dólar (USD)'],
+    eur: ['EURBRL', 'Euro (EUR)'],
+    euro: ['EURBRL', 'Euro (EUR)'],
+    btc: ['BTCBRL', 'Bitcoin (BTC)'],
+    bitcoin: ['BTCBRL', 'Bitcoin (BTC)'],
+    eth: ['ETHBRL', 'Ethereum (ETH)'],
+    ars: ['ARSBRL', 'Peso argentino (ARS)'],
+  };
+  const pairs = arg && arg !== 'todas' && map[arg]
+    ? [map[arg]]
+    : [map.usd, map.eur, map.btc, map.eth, map.ars];
+  const res = await fetch(`https://economia.awesomeapi.com.br/last/${pairs.map(p => p[0].replace('BRL', '-BRL')).join(',')}`, { signal: AbortSignal.timeout(8000) });
+  if (!res.ok) throw new Error('Serviço de cotação indisponível agora.');
+  const data = await res.json();
+  const lines = pairs.map(([pair, label]) => {
+    const item = data?.[pair];
+    if (!item) return null;
+    const bid = Number(item.bid);
+    const pct = Number(item.pctChange);
+    const brl = bid.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: bid < 1 ? 4 : 2 });
+    return `• *${label}:* ${brl} (${pct >= 0 ? '+' : ''}${pct.toFixed(2).replace('.', ',')}%)`;
+  }).filter(Boolean);
+  if (!lines.length) throw new Error('Cotações indisponíveis agora.');
+  return `💱 *Cotações agora (BRL)*\n${lines.join('\n')}\n\n_Digite !cotacao usd, eur, btc, eth ou ars para ver só uma._`;
+}

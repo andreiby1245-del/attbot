@@ -48,6 +48,21 @@ export const BUILTIN_COMMANDS = [
   { id: 'clima', name: 'clima', module: 'utilities', enabled: true, description: 'Consulta a previsão do tempo atual de qualquer cidade.', response: 'Use {{prefixo}}clima São Paulo.' },
   { id: 'cotacao', name: 'cotacao', module: 'utilities', enabled: true, description: 'Mostra a cotação atual do Dólar, Euro e Bitcoin em reais.', response: 'Use {{prefixo}}cotacao para ver USD, EUR e BTC em BRL.' },
   { id: 'resumo', name: 'resumo', module: 'utilities', enabled: true, description: 'Resumo do grupo: membros, admins, top 3 do ranking e figurinhas.', response: 'Envie {{prefixo}}resumo em um grupo para ver o painel rápido.' },
+  // Novos comandos v3.1.0
+  { id: 'traduzir', name: 'traduzir', module: 'utilities', enabled: true, description: 'Traduz textos (pt→en padrão, ou en|pt, es|pt etc.).', response: 'Use {{prefixo}}traduzir sua frase ou {{prefixo}}traduzir en|pt your sentence.' },
+  { id: 'wiki', name: 'wiki', module: 'search', enabled: true, description: 'Resumo de qualquer assunto da Wikipédia em português.', response: 'Use {{prefixo}}wiki buraco negro.' },
+  { id: 'calc', name: 'calc', module: 'utilities', enabled: true, description: 'Calculadora segura com + - * / % ^ e parênteses.', response: 'Use {{prefixo}}calc (12+8)*3/2.' },
+  { id: 'qr', name: 'qr', module: 'utilities', enabled: true, description: 'Gera QR Code 512×512 de qualquer texto ou link.', response: 'Use {{prefixo}}qr https://github.com/andreiby1245-del/attbot.' },
+  { id: 'encurtar', name: 'encurtar', module: 'utilities', enabled: true, description: 'Encurta links longos (is.gd com fallback TinyURL).', response: 'Use {{prefixo}}encurtar https://link-longo.com/...' },
+  { id: 'lembrete', name: 'lembrete', module: 'utilities', enabled: true, description: 'Agenda lembretes persistentes (20s a 7 dias) que sobrevivem a reinícios.', response: 'Use {{prefixo}}lembrete 10min beber água. Cancelar: {{prefixo}}lembrete cancelar 1.' },
+  { id: 'lembretes', name: 'lembretes', module: 'utilities', enabled: true, description: 'Lista seus lembretes ativos com tempo restante.', response: 'Envie {{prefixo}}lembretes para ver sua fila.' },
+  { id: 'piada', name: 'piada', module: 'replies', enabled: true, description: 'Conta uma piada aleatória do repertório do bot.', response: 'Use {{prefixo}}piada.' },
+  { id: 'frase', name: 'frase', module: 'replies', enabled: true, description: 'Envia uma frase motivacional aleatória.', response: 'Use {{prefixo}}frase.' },
+  { id: 'noticias', name: 'noticias', module: 'search', enabled: true, description: 'Manchetes do Google News Brasil (geral ou por tema).', response: 'Use {{prefixo}}noticias ou {{prefixo}}noticias tecnologia.' },
+  { id: 'tts', name: 'tts', module: 'multimedia', enabled: true, description: 'Envia mensagem de voz humanizada com o texto escrito.', response: 'Use {{prefixo}}tts Bom dia, grupo!' },
+  { id: 'infofig', name: 'infofig', module: 'multimedia', enabled: true, description: 'Inspeciona figurinha respondida: dimensões, peso, animação e EXIF.', response: 'Responda a uma figurinha com {{prefixo}}infofig.' },
+  { id: 'linkgrupo', name: 'linkgrupo', module: 'utilities', enabled: true, description: 'Mostra o link de convite do grupo (só admins).', response: 'Use {{prefixo}}linkgrupo em um grupo (admins).' },
+  { id: 'revogarlink', name: 'revogarlink', module: 'utilities', enabled: true, description: 'Revoga o link de convite e gera um novo (só admins).', response: 'Use {{prefixo}}revogarlink em um grupo (admins).' },
 ];
 
 export const DEFAULT_INTERVALS = {

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 
-export const BOT_VERSION = "3.0.0";
+export const BOT_VERSION = "3.1.0";
 export const BOT_PACKAGE_DIR = resolve(process.cwd(), "bot-package");
 
 const UPDATABLE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.(mjs|js|css|html|json|md)$/;
@@ -23,6 +23,7 @@ export const NEW_IN_V3 = new Set([
   "novidades.json",
   "startup.mjs",
   "extras.mjs",
+  "lembretes.mjs",
   "panel-v3.css",
   "panel-v3.js",
 ]);

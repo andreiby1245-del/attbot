@@ -30,12 +30,14 @@ export function CommandsBootView({
   commands,
   routines,
   prefix,
+  version,
   onRefresh,
   onToast,
 }: {
   commands: BotCommand[];
   routines: StartupRoutine[];
   prefix: string;
+  version: string;
   onRefresh: () => Promise<void>;
   onToast: (kind: "success" | "error" | "info", message: string) => void;
 }) {
@@ -325,7 +327,7 @@ export function CommandsBootView({
                 }`}
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                Novos v3.0 ({commands.filter((c) => c.isNew).length})
+                Novos da v{version} ({commands.filter((c) => c.isNew).length})
               </button>
               <select
                 value={modFilter}
@@ -357,7 +359,7 @@ export function CommandsBootView({
                         {prefix}
                         {cmd.name}
                       </span>
-                      {cmd.isNew && <Badge tone="emerald">v3.0</Badge>}
+                      {cmd.isNew && <Badge tone="emerald">novo</Badge>}
                       {cmd.isCustom && <Badge tone="sky">Próprio</Badge>}
                       {cmd.adminOnly && (
                         <Badge tone="amber">

@@ -190,6 +190,13 @@ Tempo mínimo entre comandos por pessoa e por tipo (com aviso único de quanto f
 - **Extensões atualizadas:** `baileys ^7.2.2`, `sharp ^0.35.6`, `protobufjs ^7.6.6`.
 - **Painel local modernizado:** `panel-v3.css` + `panel-v3.js` com barra de telemetria em `/v3/telemetry`.
 
+### 3.1.0 — Studio design, 14 novos comandos, lembretes persistentes e expansões
+- **Painel local Studio v3.1:** a barra de telemetria agora vive **dentro de `.content`** (corrige o corte/overflow da v3.0), com cartões responsivos, tema grafite+mint, fontes Plus Jakarta Sans/JetBrains Mono, relógio/uptime no topbar e botões **Verificar / Importar / Desfazer** direto na barra (usam `POST /update`).
+- **Lembretes persistentes:** `!lembrete 10min beber água`, `!lembretes`, `!lembrete cancelar 1|todos`. Salvos em `dados/lembretes.json`, sobrevivem a reinícios/atualizações, disparam pelo socket atual com menção, limite de 5/pessoa e 200 global (20s a 7 dias).
+- **14 novos comandos:** `!traduzir`, `!wiki`, `!calc` (sem eval), `!qr` (PNG 512×512), `!encurtar`, `!lembrete`, `!lembretes`, `!piada`, `!frase`, `!noticias`, `!tts` (voz ptt), `!infofig`, `!linkgrupo` e `!revogarlink` (admins).
+- **Expansões:** `!clima` agora traz mín/máx + chance de chuva dos próximos 3 dias; `!cotacao` cobre USD/EUR/BTC/ETH/ARS com filtro (`!cotacao btc`); `!status` mostra lembretes na fila e comandos ativos.
+- **Git preservado:** origem `andreiby1245-del/attbot@main`, auto-import 10 min, hot-reload de `extras.mjs`/painel, reinício supervisionado para `lembretes.mjs`/núcleo, backup + rollback e aviso `@todos` com o changelog da v3.1.0.
+
 ## Como publicar e importar uma atualização (sem parar o bot)
 
 Vale para qualquer mudança nos arquivos do bot. Pré-requisito: o PC já estar na versão 2.2.0 ou superior — o painel local mostra a aba **Atualizações**. Se essa aba não existir, instale o pacote completo uma única vez (extraia o ZIP por cima da pasta e abra o `INICIAR-WINDOWS.bat`).

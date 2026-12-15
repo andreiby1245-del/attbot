@@ -17,7 +17,7 @@ import { formatDateTime } from "@/lib/format";
 function buildDefaultMessage(changelog: BotChangelog, settings: BotSettings, mentionAll: boolean) {
   return [
     `🆙 *${settings.botName} foi atualizado!* (v${changelog.previousVersion} → v${changelog.version})`,
-    `_15 arquivos importados de ${settings.repoSlug} — sem perder a conexão do WhatsApp._`,
+    `_Pacote v${changelog.version} sincronizado de ${settings.repoSlug} — sem perder a conexão do WhatsApp._`,
     mentionAll ? `📣 _Aviso para todos os participantes do grupo (@todos)._` : "",
     "",
     "📌 *O que chegou de novo:*",
@@ -229,23 +229,23 @@ export function GroupsBroadcastView({
             )}
           </div>
           <div className="bg-wa-chat thin-scroll max-h-[410px] flex-1 overflow-y-auto p-4">
-            <div className="max-w-[96%] rounded-2xl rounded-tl-sm bg-white px-3.5 py-2.5 text-[12px] leading-relaxed text-slate-800 shadow-xs">
-              <p className="mb-1 text-[11px] font-bold text-emerald-700">
+            <div className="wa-bubble max-w-[96%] rounded-2xl rounded-tl-sm px-3.5 py-2.5 text-[12px] leading-relaxed shadow-xs">
+              <p className="mb-1 text-[11px] font-bold text-[#047857]">
                 {settings.botName} · Bot oficial
               </p>
               <div className="whitespace-pre-wrap break-words">
                 {message.replace(/\*(.*?)\*/g, "$1").replace(/_(.*?)_/g, "$1")}
               </div>
-              <div className="mt-2 flex items-center justify-end gap-1 text-[10px] text-slate-400">
-                {mentionAll && <span className="mr-auto font-medium text-emerald-700">hidetag: {totalMentions} menções</span>}
+              <div className="mt-2 flex items-center justify-end gap-1 text-[10px] text-[#8A9490]">
+                {mentionAll && <span className="mr-auto font-medium text-[#059669]">hidetag: {totalMentions} menções</span>}
                 <span>agora</span>
                 <CheckCheck className="h-3.5 w-3.5 text-sky-500" />
               </div>
             </div>
           </div>
-          <div className="flex items-center justify-between border-t border-slate-200/80 bg-[#F0F2F5] px-4 py-2 text-[11px] text-slate-600">
+          <div className="flex items-center justify-between border-t border-[#D8DEE3] bg-[#F0F2F5] px-4 py-2 text-[11px] text-[#5B6B63]">
             <span>{mentionAll ? "Notifica todos sem expor números no texto" : "Envio normal sem menção"}</span>
-            <span className="font-mono text-[10.5px] text-emerald-800">{activeGroups.length} grupo(s)</span>
+            <span className="font-mono text-[10.5px] text-[#047857]">{activeGroups.length} grupo(s)</span>
           </div>
         </section>
       </div>

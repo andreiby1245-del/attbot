@@ -29,6 +29,9 @@ const COMMAND_EMOJI = {
   tempos: '⏱️', novidades: '🆕', status: '🩺', atualizar: '🔄',
   todos: '📣', sorteio: '🎟️', enquete: '📊', dado: '🎲', moeda: '🪙',
   clima: '🌤️', cotacao: '💱', resumo: '📑',
+  traduzir: '🌐', wiki: '📚', calc: '🧮', qr: '🔳', encurtar: '🔗',
+  lembrete: '⏰', lembretes: '🗓️', piada: '😂', frase: '💡', noticias: '📰',
+  tts: '🎙️', infofig: '🔎', linkgrupo: '🔗', revogarlink: '♻️',
 };
 
 function shortDescription(text) {

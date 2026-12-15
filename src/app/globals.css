@@ -53,6 +53,90 @@
   background: transparent;
 }
 .thin-scroll::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.35);
+  background: rgba(148, 163, 184, 0.28);
   border-radius: 9999px;
 }
+
+/* ════════════════════════════════════════════════════════════════════════
+   Bmax Studio v3.1 — tema grafite + mint (camada não-layered: vence utilities)
+   ════════════════════════════════════════════════════════════════════════ */
+.app-body {
+  background:
+    radial-gradient(1100px 500px at 88% -12%, rgba(52, 211, 153, 0.07), transparent 62%),
+    radial-gradient(760px 420px at -8% 110%, rgba(125, 211, 252, 0.05), transparent 60%),
+    #0a0f0d;
+  color: #e7efe9;
+}
+.topbar-surface {
+  background: rgba(10, 15, 13, 0.84);
+  backdrop-filter: blur(12px);
+  border-color: #1e2a24;
+}
+.card-surface {
+  background: linear-gradient(180deg, rgba(23, 30, 26, 0.78), rgba(15, 21, 18, 0.94));
+  border: 1px solid #223028;
+  box-shadow: 0 16px 36px -22px rgba(0, 0, 0, 0.75);
+}
+.card-surface:hover {
+  border-color: #2b3b32;
+}
+
+/* Tipografia */
+.text-slate-900 { color: #eef5ef; }
+.text-slate-800 { color: #dde8e0; }
+.text-slate-700 { color: #c4d3c9; }
+.text-slate-600 { color: #a9bbb0; }
+.text-slate-500 { color: #8ca096; }
+.text-slate-400 { color: #6e8278; }
+
+/* Superfícies neutras */
+[class*="bg-slate-50"] { background-color: #121a16; }
+[class*="bg-slate-100"] { background-color: #18221c; }
+[class*="bg-slate-900"] { background-color: #1e2a23; }
+.bg-white { background-color: #1a231d; }
+.text-slate-300 { color: #b7c6bc; }
+[class*="bg-slate-200"] { background-color: #2a3830; }
+[class*="border-slate-200"] { border-color: #243229; }
+[class*="border-slate-100"] { border-color: #1c2620; }
+[class*="divide-slate-100"] > :not([hidden]) ~ :not([hidden]) { border-color: #1c2620; }
+[class*="ring-slate-200"] { --tw-ring-color: #243229; }
+[class*="ring-slate-300"] { --tw-ring-color: #2b3b32; }
+
+/* Acentos semânticos em fundo escuro */
+[class*="bg-emerald-50"] { background-color: rgba(52, 211, 153, 0.10); }
+.text-emerald-700, .text-emerald-800 { color: #6ee7b7; }
+.text-emerald-900 { color: #a7f3d0; }
+[class*="ring-emerald-600"] { --tw-ring-color: rgba(52, 211, 153, 0.28); }
+[class*="border-emerald-200"], [class*="border-emerald-300"] { border-color: rgba(52, 211, 153, 0.35); }
+[class*="bg-amber-50"] { background-color: rgba(251, 191, 36, 0.10); }
+.text-amber-700, .text-amber-800, .text-amber-900 { color: #fcd34d; }
+[class*="border-amber-200"], [class*="border-amber-300"] { border-color: rgba(251, 191, 36, 0.35); }
+[class*="bg-sky-50"] { background-color: rgba(125, 211, 252, 0.10); }
+.text-sky-700, .text-sky-800 { color: #7dd3fc; }
+[class*="bg-rose-50"] { background-color: rgba(251, 113, 133, 0.12); }
+.text-rose-600, .text-rose-700 { color: #fda4af; }
+
+/* Formulários */
+input, select, textarea {
+  background-color: #0f1512;
+  border-color: #243229;
+  color: #e7efe9;
+}
+input::placeholder, textarea::placeholder { color: #64786d; }
+input:focus, select:focus, textarea:focus {
+  border-color: rgba(52, 211, 153, 0.55);
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.13);
+  outline: none;
+}
+select option { background-color: #121a16; color: #e7efe9; }
+
+/* Prévia WhatsApp permanece clara (fiel ao app real) */
+.wa-bubble { background: #ffffff; color: #1f2937; }
+.wa-bubble .text-slate-800, .wa-bubble .text-slate-400 { color: inherit; }
+
+/* Botões primários mint */
+[class*="bg-emerald-700"] { background-color: #059669; }
+[class*="hover:bg-emerald-800"]:hover { background-color: #047857; }
+[class*="hover:bg-slate-50"]:hover { background-color: #1a241e; }
+[class*="hover:bg-slate-100"]:hover { background-color: #202b24; }
+[class*="hover:bg-slate-800"]:hover { background-color: #27352c; }

@@ -428,6 +428,8 @@ if (process.argv.includes('--console')) {
       if (req.method === 'GET' && url.pathname === '/v3/telemetry') {
         const cfg = await loadConfig().catch(() => lastGoodConfig);
         const up = resolveUpdate(cfg.settings);
+        let changelog = null;
+        try { changelog = JSON.parse(await readFile(join(baseDir, 'novidades.json'), 'utf8')); } catch {}
         sendJson(200, {
           version: appVersion,
           repo: up.repo,
@@ -439,6 +441,11 @@ if (process.argv.includes('--console')) {
           timings: stickerTimings.summary(),
           recentTimings: stickerTimings.recent(20),
           startup: startupReport,
+          uptimeSec: Math.round(process.uptime()),
+          commandsActive: (cfg.commands || []).filter(c => c.enabled).length,
+          changelogTitle: changelog?.title || null,
+          changelogVersion: changelog?.version || null,
+          newCommands: Array.isArray(changelog?.newCommands) ? changelog.newCommands : [],
         });
         return;
       }

@@ -180,6 +180,22 @@ const SEED_COMMANDS = [
   { name: "contato", module: "replies", emoji: "👤", description: "Identifica o responsável pelo bot.", usage: "!contato", response: "O responsável por {{bot}} é {{autor}}.", aliases: "", cooldownSec: 2, usageCount: 11 },
   { name: "bemvindo", module: "core", emoji: "👋", description: "Saudação automática com cartão PNG para quem entra no grupo.", usage: "automático", response: "Boas-vindas ativas com cartão de imagem.", aliases: "", cooldownSec: 8, usageCount: 52 },
   { name: "avisodeatualizacao", module: "core", emoji: "🆙", description: "Avisa os grupos automaticamente (com @todos) após cada atualização.", usage: "automático", response: "Aviso de atualização ativo para todos os grupos.", aliases: "", cooldownSec: 0, usageCount: 12 },
+
+  // 14 novos comandos v3.1.0
+  { name: "traduzir", module: "utilities", emoji: "🌐", description: "Traduz textos (pt→en padrão, ou en|pt, es|pt etc.) via MyMemory.", usage: "!traduzir sua frase", response: "Use !traduzir sua frase ou !traduzir en|pt your sentence.", aliases: "translate, trad", isNew: true, hotReloadable: true, cooldownSec: 5, usageCount: 26 },
+  { name: "wiki", module: "search", emoji: "📚", description: "Resumo de qualquer assunto da Wikipédia em português com link.", usage: "!wiki buraco negro", response: "Busca e resume o artigo da Wikipédia.", aliases: "wikipedia", isNew: true, hotReloadable: true, cooldownSec: 6, usageCount: 31 },
+  { name: "calc", module: "utilities", emoji: "🧮", description: "Calculadora segura (sem eval) com + - * / % ^ e parênteses.", usage: "!calc (12+8)*3/2", response: "Resolve a expressão com shunting-yard.", aliases: "calculadora", isNew: true, hotReloadable: true, cooldownSec: 2, usageCount: 48 },
+  { name: "qr", module: "utilities", emoji: "🔳", description: "Gera QR Code PNG 512×512 de qualquer texto ou link.", usage: "!qr https://...", response: "Envia a imagem do QR Code.", aliases: "qrcode", isNew: true, hotReloadable: true, cooldownSec: 4, usageCount: 17 },
+  { name: "encurtar", module: "utilities", emoji: "🔗", description: "Encurta links longos (is.gd com fallback TinyURL).", usage: "!encurtar https://link-longo", response: "Devolve o link curto.", aliases: "short, linkcurto", isNew: true, hotReloadable: true, cooldownSec: 5, usageCount: 13 },
+  { name: "lembrete", module: "utilities", emoji: "⏰", description: "Agenda lembretes persistentes (20s a 7 dias) que sobrevivem a reinícios.", usage: "!lembrete 10min beber água", response: "Agenda e dispara no chat com menção.", aliases: "lembrar, reminder", isNew: true, hotReloadable: true, cooldownSec: 3, usageCount: 39 },
+  { name: "lembretes", module: "utilities", emoji: "🗓️", description: "Lista seus lembretes ativos com o tempo restante de cada um.", usage: "!lembretes", response: "Mostra a fila pessoal de lembretes.", aliases: "meuslembretes", isNew: true, hotReloadable: true, cooldownSec: 3, usageCount: 22 },
+  { name: "piada", module: "replies", emoji: "😂", description: "Conta uma piada aleatória do repertório do bot.", usage: "!piada", response: "Piada aleatória.", aliases: "joke", isNew: true, hotReloadable: true, cooldownSec: 3, usageCount: 57 },
+  { name: "frase", module: "replies", emoji: "💡", description: "Envia uma frase motivacional aleatória.", usage: "!frase", response: "Frase motivacional.", aliases: "motivacao, quote", isNew: true, hotReloadable: true, cooldownSec: 3, usageCount: 24 },
+  { name: "noticias", module: "search", emoji: "📰", description: "Manchetes do Google News Brasil (geral ou por tema).", usage: "!noticias tecnologia", response: "Lista até 6 manchetes com links.", aliases: "news, manchetes", isNew: true, hotReloadable: true, cooldownSec: 8, usageCount: 29 },
+  { name: "tts", module: "multimedia", emoji: "🎙️", description: "Envia mensagem de voz humanizada (ptt) com o texto escrito.", usage: "!tts Bom dia, grupo!", response: "Gera voz e envia como áudio de mensagem.", aliases: "voz, falar", isNew: true, hotReloadable: true, cooldownSec: 8, usageCount: 35 },
+  { name: "infofig", module: "multimedia", emoji: "🔎", description: "Inspeciona figurinha respondida: dimensões, peso, animação e EXIF.", usage: "!infofig (respondendo)", response: "Relatório técnico da figurinha.", aliases: "stickerinfo, figinfo", isNew: true, hotReloadable: true, cooldownSec: 4, usageCount: 19 },
+  { name: "linkgrupo", module: "utilities", emoji: "🔗", description: "Mostra o link de convite do grupo (só administradores).", usage: "!linkgrupo", response: "Link chat.whatsapp.com do grupo.", aliases: "convite, link", isNew: true, adminOnly: true, hotReloadable: true, cooldownSec: 10, usageCount: 8 },
+  { name: "revogarlink", module: "utilities", emoji: "♻️", description: "Revoga o link de convite do grupo e gera um novo (só admins).", usage: "!revogarlink", response: "Revoga o convite atual.", aliases: "novolink", isNew: true, adminOnly: true, hotReloadable: true, cooldownSec: 15, usageCount: 4 },
 ];
 
 const SEED_ROUTINES = [
@@ -193,6 +209,7 @@ const SEED_ROUTINES = [
   { key: "github-autocheck", name: "Checagem automática no GitHub", description: "Consulta andreiby1245-del/attbot 6s após iniciar e a cada 10 min; aplica hot-reload ou reinício supervisionado sem pedir QR.", category: "atualizacao", enabled: true, sortOrder: 8, lastStatus: "ok", lastDurationMs: 184, lastDetail: "Conectado a andreiby1245-del/attbot@main (0e35254)." },
   { key: "npm-audit-check", name: "Auditoria de extensões no npm", description: "Verifica em segundo plano (cache de 12h) se há novas versões de baileys, sharp, protobufjs, qrcode e qrcode-terminal.", category: "atualizacao", enabled: true, sortOrder: 9, lastStatus: "ok", lastDurationMs: 210, lastDetail: "5 pacotes npm verificados · protobufjs 8.8.1 marcado como major." },
   { key: "group-update-notify", name: "Notificar grupos após atualização (@todos)", description: "Quando existe aviso-atualizacao.json, envia o changelog completo mencionando todos os participantes com pausa de 1,2s.", category: "notificacao", enabled: true, sortOrder: 10, lastStatus: "ok", lastDurationMs: 18, lastDetail: "Hidetag @todos ativo · pausa anti-spam 1.200 ms." },
+  { key: "reminders-restore", name: "Restaurar lembretes pendentes", description: "Carrega dados/lembretes.json ao ligar e rearma os disparos (!lembrete) mesmo após reinício ou atualização do bot.", category: "sistema", enabled: true, sortOrder: 11, lastStatus: "ok", lastDurationMs: 6, lastDetail: "Fila de lembretes restaurada · tick a cada 15s pelo socket atual." },
 ];
 
 const SEED_GROUPS = [
@@ -215,7 +232,7 @@ export async function runSeed(): Promise<void> {
       author: "Andrey",
       prefix: "!",
       timezone: "America/Sao_Paulo",
-      currentVersion: "3.0.0",
+      currentVersion: "3.1.0",
       repoVersion: "2.8.1",
       repoSlug: "andreiby1245-del/attbot",
       repoBranch: "main",
@@ -480,6 +497,52 @@ export async function runSeed(): Promise<void> {
       trigger: "auto_sync",
       status: "queued",
       createdAt: new Date(now.getTime() - 10 * 60_000),
+    })
+    .onConflictDoNothing({ target: changelogBroadcasts.broadcastKey });
+
+  // 8b. Migração de versão: bump + registro da v3.1.0 (idempotente)
+  await db
+    .update(botSettings)
+    .set({ currentVersion: "3.1.0", updatedAt: new Date() })
+    .where(eq(botSettings.id, 1));
+
+  await db
+    .insert(syncRuns)
+    .values({
+      runKey: "seed-v310-prep",
+      trigger: "manual",
+      source: "github",
+      repoSlug: "andreiby1245-del/attbot",
+      branch: "main",
+      fromVersion: "3.0.0",
+      toVersion: "3.1.0",
+      commitSha: "0e35254",
+      commitMessage: "Pacote v3.1.0: Studio design, 14 comandos e lembretes persistentes",
+      filesChanged: 9,
+      changedList: JSON.stringify(["package.json", "novidades.json", "extras.mjs", "lembretes.mjs", "wa-client.mjs", "defaults.mjs", "menu.mjs", "nucleo.mjs", "panel-v3.css", "panel-v3.js"]),
+      mode: "supervised_restart",
+      sessionPreserved: true,
+      durationMs: 1620,
+      status: "success",
+      notes: "Barra de telemetria corrigida dentro de .content (sem overflow). Lembretes persistem em dados/lembretes.json. Sessão e config preservados.",
+      createdAt: new Date(now.getTime() - 6 * 60_000),
+    })
+    .onConflictDoNothing({ target: syncRuns.runKey });
+
+  await db
+    .insert(changelogBroadcasts)
+    .values({
+      broadcastKey: "seed-broadcast-310-ready",
+      version: "3.1.0",
+      title: "Prévia v3.1.0 — Studio design, lembretes e 14 comandos",
+      message: `🆙 *Bmax 2.0 foi atualizado!* (v3.0.0 → v3.1.0)\n_9 arquivos sincronizados de andreiby1245-del/attbot — sessão preservada, sem novo QR._\n📣 _Aviso para todos os participantes (@todos)._\n\n📌 *O que chegou de novo:*\n${changelog.highlights.slice(0, 5).map((h) => `• ${h}`).join("\n")}\n\n✨ *Novos comandos:* ${changelog.newCommands.join(", ")}\n\nDigite *!menu* ou *!novidades*.`,
+      mentionAll: true,
+      groupsCount: 3,
+      membersMentioned: 363,
+      targetNames: JSON.stringify(["Grupo Principal · Bmax 2.0", "Figurinhas & Memes BR", "Galera dos Jogos & Quiz"]),
+      trigger: "auto_sync",
+      status: "queued",
+      createdAt: new Date(now.getTime() - 4 * 60_000),
     })
     .onConflictDoNothing({ target: changelogBroadcasts.broadcastKey });
 
