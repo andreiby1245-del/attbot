@@ -183,19 +183,62 @@ export async function fetchWeatherText(city) {
   const geo = await geoRes.json();
   const place = geo?.results?.[0];
   if (!place) return `Não encontrei a cidade "*${query}*". Tente incluir o estado ou país.`;
+
   const wxRes = await fetch(
-    `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code&timezone=auto`,
+    `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}` +
+    `&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code` +
+    `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max` +
+    `&timezone=auto&forecast_days=4`,
     { signal: AbortSignal.timeout(7000) }
   );
   if (!wxRes.ok) throw new Error('Não consegui consultar a previsão agora.');
   const wx = await wxRes.json();
   const c = wx?.current || {};
-  const codes = { 0: 'Céu limpo ☀️', 1: 'Poucas nuvens 🌤️', 2: 'Parcialmente nublado ⛅', 3: 'Nublado ☁️', 45: 'Neblina 🌫️', 51: 'Garoa leve 🌦️', 61: 'Chuva leve 🌧️', 63: 'Chuva moderada 🌧️', 65: 'Chuva forte ⛈️', 80: 'Pancadas de chuva 🌦️', 95: 'Tempestade ⛈️' };
-  const cond = codes[c.weather_code] || 'Condição variável 🌡️';
-  return `🌤️ *Clima em ${place.name}${place.admin1 ? ', ' + place.admin1 : ''}*\n` +
-    `• ${cond}\n` +
-    `• Temperatura: *${c.temperature_2m ?? '-'}°C* (sensação ${c.apparent_temperature ?? '-'}°C)\n` +
-    `• Umidade: *${c.relative_humidity_2m ?? '-'}%* · Vento: *${c.wind_speed_10m ?? '-'} km/h*`;
+  const codes = {
+    0: 'Céu limpo ☀️', 1: 'Poucas nuvens 🌤️', 2: 'Parcialmente nublado ⛅', 3: 'Nublado ☁️',
+    45: 'Neblina 🌫️', 48: 'Neblina 🌫️',
+    51: 'Garoa leve 🌦️', 53: 'Garoa 🌦️', 55: 'Garoa forte 🌧️',
+    56: 'Garoa gelada 🌧️', 57: 'Garoa gelada 🌧️',
+    61: 'Chuva leve 🌧️', 63: 'Chuva moderada 🌧️', 65: 'Chuva forte ⛈️',
+    66: 'Chuva gelada 🌧️', 67: 'Chuva gelada ⛈️',
+    71: 'Neve leve ❄️', 73: 'Neve ❄️', 75: 'Neve forte ❄️', 77: 'Granizo ❄️',
+    80: 'Pancadas leves 🌦️', 81: 'Pancadas 🌦️', 82: 'Pancadas fortes ⛈️',
+    85: 'Neve fraca ❄️', 86: 'Neve forte ❄️',
+    95: 'Tempestade ⛈️', 96: 'Tempestade com granizo ⛈️', 99: 'Tempestade forte ⛈️',
+  };
+  const cond = (code) => codes[Number(code)] || 'Condição variável 🌡️';
+  const dayName = (iso) => {
+    try {
+      const d = new Date(String(iso) + 'T12:00:00');
+      const name = d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
+      const day = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+      return `${name} ${day}`;
+    } catch { return String(iso || '').slice(5); }
+  };
+
+  const lines = [
+    `🌤️ *Clima em ${place.name}${place.admin1 ? ', ' + place.admin1 : ''}${place.country_code ? ' (' + place.country_code + ')' : ''}*`,
+    `• Agora: ${cond(c.weather_code)}`,
+    `• Temperatura: *${c.temperature_2m ?? '-'}°C* (sensação ${c.apparent_temperature ?? '-'}°C)`,
+    `• Umidade: *${c.relative_humidity_2m ?? '-'}%* · Vento: *${c.wind_speed_10m ?? '-'} km/h*`,
+  ];
+
+  const daily = wx?.daily || {};
+  const days = Array.isArray(daily.time) ? daily.time : [];
+  if (days.length) {
+    lines.push('', '📅 *Previsão:*');
+    for (let i = 0; i < Math.min(4, days.length); i++) {
+      const label = i === 0 ? 'Hoje' : dayName(days[i]);
+      const min = daily.temperature_2m_min?.[i];
+      const max = daily.temperature_2m_max?.[i];
+      const rain = daily.precipitation_probability_max?.[i];
+      const code = daily.weather_code?.[i];
+      const temp = (min != null && max != null) ? `${Math.round(min)}°/${Math.round(max)}°` : '-';
+      const rainTxt = (rain != null && rain > 0) ? ` · chuva ${rain}%` : '';
+      lines.push(`• *${label}*: ${temp} · ${cond(code)}${rainTxt}`);
+    }
+  }
+  return lines.join('\n');
 }
 
 export async function fetchQuotesText() {

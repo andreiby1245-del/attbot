@@ -45,7 +45,7 @@ export const BUILTIN_COMMANDS = [
   { id: 'enquete', name: 'enquete', module: 'utilities', enabled: true, description: 'Cria uma enquete nativa do WhatsApp (Pergunta | Opção 1 | Opção 2).', response: 'Use {{prefixo}}enquete Qual filme? | Ação | Comédia | Terror' },
   { id: 'dado', name: 'dado', module: 'games', enabled: true, description: 'Rola um ou mais dados (ex.: !dado, !dado 2d20, !dado 100).', response: 'Use {{prefixo}}dado ou {{prefixo}}dado 2d20.' },
   { id: 'moeda', name: 'moeda', module: 'games', enabled: true, description: 'Joga cara ou coroa instantâneo.', response: 'Use {{prefixo}}moeda para girar a moeda.' },
-  { id: 'clima', name: 'clima', module: 'utilities', enabled: true, description: 'Consulta a previsão do tempo atual de qualquer cidade.', response: 'Use {{prefixo}}clima São Paulo.' },
+  { id: 'clima', name: 'clima', module: 'utilities', enabled: true, description: 'Clima atual + previsão dos próximos dias para qualquer cidade.', response: 'Use {{prefixo}}clima São Paulo.' },
   { id: 'cotacao', name: 'cotacao', module: 'utilities', enabled: true, description: 'Mostra a cotação atual do Dólar, Euro e Bitcoin em reais.', response: 'Use {{prefixo}}cotacao para ver USD, EUR e BTC em BRL.' },
   { id: 'resumo', name: 'resumo', module: 'utilities', enabled: true, description: 'Resumo do grupo: membros, admins, top 3 do ranking e figurinhas.', response: 'Envie {{prefixo}}resumo em um grupo para ver o painel rápido.' },
   // Novos comandos v3.1.0 (hot-reload via extras.mjs)
@@ -307,7 +307,7 @@ export function migrateConfig(input) {
   setDefault('smartVoice', true);
   setDefault('smartVoicePreset', 'fun');
   setDefault('stickerTextOverlay', false);
-  setDefault('stickerFit', 'contain');
+  setDefault('stickerFit', 'cover');
   setDefault('stickerShowTime', 'always'); // 'always' | 'ping'
   setDefault('stickerForceStandard', true);
   setDefault('startup', { ...DEFAULT_STARTUP });
