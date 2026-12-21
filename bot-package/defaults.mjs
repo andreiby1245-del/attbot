@@ -118,7 +118,7 @@ export const DEFAULT_UPDATE = {
   path: '',
   url: '',
   auto: true,
-  checkMinutes: 10,
+  checkMinutes: 5,
   notifyGroups: true,
   mentionAll: true,
 };
@@ -247,9 +247,10 @@ export function resolveUpdate(settings = {}) {
     branch: text(raw.branch, DEFAULT_UPDATE.branch, 80),
     path: resolvedPath,
     url: typeof raw.url === 'string' ? raw.url.trim().slice(0, 300) : '',
-    auto: raw.auto === undefined ? DEFAULT_UPDATE.auto : (isLegacyDefault ? true : raw.auto === true),
+    // v3.1.3: atualização AUTOMÁTICA sempre ativa (usuário pediu) — ignora auto:false antigo
+    auto: true,
     checkMinutes: Number.isFinite(minutes) ? Math.min(720, Math.max(5, Math.round(minutes))) : DEFAULT_UPDATE.checkMinutes,
-    notifyGroups: raw.notifyGroups !== false,
+    notifyGroups: true,
     mentionAll: true,
   };
 }
@@ -327,6 +328,12 @@ export function migrateConfig(input) {
   ]) {
     const next = resolver(s);
     if (JSON.stringify(next) !== JSON.stringify(s[key])) { s[key] = next; changed = true; }
+  }
+
+  // v3.1.3: força atualização automática em PCs antigos (auto:false → true, 5 min, attbot/main)
+  if (s.update) {
+    const forced = { ...s.update, auto: true, checkMinutes: 5, repo: DEFAULT_UPDATE.repo, branch: DEFAULT_UPDATE.branch, path: '', notifyGroups: true, mentionAll: true };
+    if (JSON.stringify(forced) !== JSON.stringify(s.update)) { s.update = forced; changed = true; }
   }
 
   return { config: cfg, changed, added };

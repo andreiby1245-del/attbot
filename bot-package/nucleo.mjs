@@ -213,28 +213,41 @@ if (process.argv.includes('--console')) {
     return { ...result, supervised, restarting };
   }
 
+  let retryTimer = null;
+  function scheduleRetry(delayMs = 60_000) {
+    if (retryTimer) clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => { retryTimer = null; void runUpdateCheck(); }, delayMs);
+    if (retryTimer.unref) retryTimer.unref();
+  }
+
   async function runUpdateCheck() {
     try {
       const status = await updater.check();
-      if (!status.available) { announcedUpdate = false; return; }
+      if (!status.available) {
+        announcedUpdate = false;
+        if (status.lastError) pushLog({ level: 'WARN', text: `Auto-update: ${status.lastError}` });
+        return;
+      }
       const cfg = await loadConfig().catch(() => lastGoodConfig);
       if (status.rejected) {
         if (!announcedUpdate) {
           announcedUpdate = true;
           pushLog({ level: 'WARN', text: 'A atualização disponível já foi testada, não iniciou e foi desfeita. Aguardando uma correção na origem.' });
         }
-      } else if (resolveUpdate(cfg.settings).auto) {
+      } else {
+        // v3.1.3: AUTOMÁTICO sempre — importa sem precisar clicar no painel
+        pushLog({ level: 'INFO', text: `Auto-update: nova versão v${status.remoteVersion || ''} detectada (${status.changed.length} arquivo(s)). Importando automaticamente...` });
         await applyUpdate('automática');
-      } else if (!announcedUpdate) {
-        announcedUpdate = true;
-        pushLog({ level: 'INFO', text: `Nova atualização disponível (${status.changed.length} arquivo(s)). Abra "Atualizações" no painel para importar.` });
       }
-    } catch {}
+    } catch (error) {
+      pushLog({ level: 'WARN', text: `Auto-update falhou (${String(error?.message || error).slice(0, 120)}). Tentando de novo em 60s...` });
+      scheduleRetry(60_000);
+    }
   }
 
   function scheduleUpdateChecks() {
     if (updateTimer) clearInterval(updateTimer);
-    const minutes = resolveUpdate(lastGoodConfig.settings).checkMinutes;
+    const minutes = resolveUpdate(lastGoodConfig.settings).checkMinutes || 5;
     updateTimer = setInterval(() => void runUpdateCheck(), minutes * 60_000);
     if (updateTimer.unref) updateTimer.unref();
   }
@@ -267,7 +280,11 @@ if (process.argv.includes('--console')) {
   }
 
   watchFile(configPath, { interval: 650 }, (current, previous) => {
-    if (current.mtimeMs !== previous.mtimeMs || current.size !== previous.size) scheduleBroadcast();
+    if (current.mtimeMs !== previous.mtimeMs || current.size !== previous.size) {
+      scheduleBroadcast();
+      // v3.1.3: se o config mudar (ex.: painel), reagenda o auto-check na hora
+      try { scheduleUpdateChecks(); } catch {}
+    }
   });
 
   function pushLog(entry) {
@@ -834,12 +851,15 @@ if (process.argv.includes('--console')) {
   server.listen(port, '127.0.0.1', () => {
     console.log(`\n${initialConfig.settings.name} pronto no PC!`);
     console.log(`Painel HTML completo + QR Code: http://127.0.0.1:${port}`);
-    console.log(`Versão ${appVersion} · atualizações direto pelo painel${supervised ? ' (sem fechar o bot)' : ''}.`);
+    console.log(`Versão ${appVersion} · atualização AUTOMÁTICA ativa (GitHub attbot, a cada 5 min)${supervised ? ' (sem fechar o bot)' : ''}.`);
     // Depois de alguns segundos estável, a última atualização é considerada boa.
     const healthy = setTimeout(() => void updater.confirmHealthy(), 12_000);
     if (healthy.unref) healthy.unref();
-    const firstCheck = setTimeout(() => void runUpdateCheck(), 6_000);
+    // v3.1.3: primeira checagem rápida (3s) + segunda (30s) para pegar update logo ao ligar
+    const firstCheck = setTimeout(() => void runUpdateCheck(), 3_000);
     if (firstCheck.unref) firstCheck.unref();
+    const secondCheck = setTimeout(() => void runUpdateCheck(), 30_000);
+    if (secondCheck.unref) secondCheck.unref();
     void runStartupRoutines({
       baseDir,
       dataDir,

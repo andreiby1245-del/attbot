@@ -143,8 +143,8 @@ function renderUpdates(){
               <input id="updSource" value="${esc(src)}" placeholder="https://SEU-PAINEL/api/update ou https://github.com/usuario/repo"/>
             </label>
             <small style="color:var(--muted);font-size:11px">Use o link <b>/api/update</b> mostrado no Painel Studio (botão Exportar) ou o seu repositório GitHub (lê a pasta <code>src/bot</code>).</small>
-            <label class="local-check"><input type="checkbox" id="updAutoCheck" ${u.autoCheck !== false ? 'checked' : ''}/> Verificar automaticamente a cada 3 minutos</label>
-            <label class="local-check"><input type="checkbox" id="updAutoApply" ${u.autoApply ? 'checked' : ''}/> Importar sozinho quando houver atualização</label>
+            <label class="local-check"><input type="checkbox" id="updAutoCheck" checked disabled/> Verificar automaticamente a cada 5 minutos (sempre ativo)</label>
+            <label class="local-check"><input type="checkbox" id="updAutoApply" checked disabled/> Importar sozinho quando houver atualização (sempre ativo)</label>
             <button class="btn pri" type="submit">Salvar fonte</button>
           </form>
         </div>
