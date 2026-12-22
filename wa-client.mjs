@@ -33,7 +33,7 @@ import {
   formatClock,
   extractVideoFrame,
 } from './media.mjs';
-import { downloadVideo, downloadAudio, isPlatformUrl, detectPlatform } from './download.mjs';
+import { downloadVideo, downloadAudio, isPlatformUrl, detectPlatform, resolveCookiesFile } from './download.mjs';
 import { installSoundStickerCodec, buildSoundStickerEnvelope } from './sound-sticker.mjs';
 import { runAiAssistant, detectIntent, summarizeForWhatsApp, buildResearchQuery, matchCustomCommand, stickerCaptionFromRequest } from './ai.mjs';
 import { forwardToChannels } from './channel.mjs';
@@ -1762,6 +1762,7 @@ export function createWhatsAppController({
 
         if (featureName === 'b') {
           if (!parsed.args) {
+            const hasCookies = Boolean(resolveCookiesFile({ cookiesFile: config.settings.cookiesFile || process.env.YT_DLP_COOKIES }));
             await sendSafe(activeSock, jid, {
               text:
                 `📥 *Download de vídeo*\n\n` +
@@ -1769,7 +1770,10 @@ export function createWhatsAppController({
                 `${config.settings.prefix}b https://www.instagram.com/reel/...\n` +
                 `${config.settings.prefix}b https://www.tiktok.com/@user/video/...\n` +
                 `${config.settings.prefix}b https://youtube.com/shorts/...\n\n` +
-                `Também aceita link direto terminado em .mp4`,
+                `Também aceita link direto terminado em .mp4\n\n` +
+                (hasCookies
+                  ? `✅ Cookies conectados (login/+18 liberado).`
+                  : `⚠️ Sem cookies: vídeos com login/+18 podem falhar. Conecte exportando cookies do navegador para *dados/cookies.txt* no PC do bot.`),
             }, rawMsg);
             return;
           }

@@ -71,6 +71,91 @@ function ytDlpPath() {
   return 'yt-dlp';
 }
 
+function resolveCookiesFile(options = {}) {
+  const candidates = [
+    options.cookiesFile,
+    process.env.YT_DLP_COOKIES,
+    process.env.COOKIES_FILE,
+    process.env.YOUTUBE_COOKIES,
+    process.env.TIKTOK_COOKIES,
+    process.env.INSTAGRAM_COOKIES,
+  ];
+  for (const c of candidates) {
+    if (c && existsSync(/* turbopackIgnore: true */ c)) return c;
+  }
+  // padrão no PC do bot: dados/cookies.txt (exportado do navegador)
+  const home = process.env.HOME || process.env.USERPROFILE || '';
+  const localCandidates = [
+    join(process.cwd(), 'dados', 'cookies.txt'),
+    join(process.cwd(), 'cookies.txt'),
+    home ? join(home, '.config', 'yt-dlp', 'cookies.txt') : null,
+  ].filter(Boolean);
+  for (const c of localCandidates) {
+    if (existsSync(/* turbopackIgnore: true */ c)) return c;
+  }
+  return null;
+}
+
+function buildYtDlpArgs({ url, outTemplate, maxBytes, cookiesFile, playerClient = null, format = null, audioOnly = false }) {
+  const args = [
+    '--no-playlist',
+    '--no-warnings',
+    '--no-progress',
+    '--socket-timeout', '12',
+    '--retries', '3',
+    '--fragment-retries', '3',
+    '--max-filesize', String(Math.floor(maxBytes / (1024 * 1024))) + 'M',
+    '-o', outTemplate,
+    '--restrict-filenames',
+    '--no-part',
+    '--print', 'after_move:%(title)s',
+  ];
+  if (audioOnly) {
+    args.push('-x', '--audio-format', 'mp3', '--audio-quality', '0');
+  } else {
+    args.push('--merge-output-format', 'mp4');
+    args.push('-f', format || 'bestvideo[height<=720]+bestaudio/best[height<=720]/bestvideo+bestaudio/best');
+  }
+  // cookies: yt-dlp ignora clientes android/ios quando há cookies — não forçar player_client nesse caso
+  if (cookiesFile && existsSync(/* turbopackIgnore: true */ cookiesFile)) {
+    args.push('--cookies', cookiesFile);
+  } else if (playerClient) {
+    args.push('--extractor-args', `youtube:player_client=${playerClient}`);
+  }
+  // YouTube 2026: ajuda a resolver desafios JS (sem runtime, alguns formatos somem)
+  args.push('--remote-components', 'ejs:github');
+  args.push(url);
+  return args;
+}
+
+async function runYtDlpWithFallback({ url, outTemplate, maxBytes, cookiesFile, audioOnly = false, timeout = 90_000, dir }) {
+  const clients = [null, 'android', 'ios', 'tv', 'web'];
+  let lastError = null;
+  let lastStderr = '';
+  for (let i = 0; i < clients.length; i++) {
+    const playerClient = clients[i];
+    // se já temos cookies, não forçar player_client (yt-dlp pula android/ios com cookies)
+    const effectiveClient = cookiesFile ? null : playerClient;
+    const args = buildYtDlpArgs({ url, outTemplate, maxBytes, cookiesFile, playerClient: effectiveClient, audioOnly });
+    const { code, stderr, stdout } = await runYtDlp(args, timeout, { directory: dir, maxBytes });
+    if (code === 0) return { code, stderr, stdout, playerClient: effectiveClient };
+    lastStderr = stderr || stdout || '';
+    lastError = new Error(friendlyYtError(lastStderr, 'YouTube'));
+    // se o erro não é de formato/bot, não adianta trocar de cliente
+    if (!/format is not available|no video formats|requested format|bot|sign in|login|403|forbidden|blocked|only images|no supported javascript/i.test(lastStderr)) {
+      break;
+    }
+    if (i < clients.length - 1) {
+      // limpa arquivos parciais antes de tentar outro cliente
+      try {
+        const files = await readdir(dir).catch(() => []);
+        for (const f of files) await rm(join(dir, f), { force: true }).catch(() => {});
+      } catch {}
+    }
+  }
+  throw lastError || new Error('Não consegui baixar esse vídeo. Tente outro link público.');
+}
+
 function runYtDlp(args, timeout = 90_000, guard = null) {
   return new Promise((resolve, reject) => {
     const bin = ytDlpPath();
@@ -132,8 +217,15 @@ function friendlyYtError(stderr, platform) {
       'Dica: vídeos privados ou com restrição de idade não baixam sem cookies.'
     );
   }
-  if (/requested format is not available|no video formats|format is not available/i.test(text)) {
-    return `Não achei formato de vídeo disponível nesse link do ${platform || 'site'}. Tente outro Reels/TikTok/Shorts público.`;
+  if (/requested format is not available|no video formats|format is not available|only images are available/i.test(text)) {
+    return (
+      `Não achei formato de vídeo disponível nesse link do ${platform || 'site'}.\n` +
+      'Isso costuma ser bloqueio do YouTube (IP/bot) ou vídeo com login/+18.\n' +
+      'Soluções:\n' +
+      '1) Atualize o yt-dlp: `yt-dlp -U`\n' +
+      '2) Conecte seus cookies: exporte do navegador (extensão Get cookies.txt) e salve como `dados/cookies.txt` no PC do bot (ou defina YT_DLP_COOKIES no .env)\n' +
+      '3) Tente outro link público (Reels/TikTok/Shorts abertos).'
+    );
   }
   if (/unsupported url|is not a valid url|unable to extract/i.test(text)) {
     return 'Esse link não parece ser de Instagram, TikTok ou YouTube. Envie o link completo do Reels/TikTok/Shorts.';
@@ -174,30 +266,10 @@ export async function downloadPlatformVideo(rawUrl, options = {}) {
   const maxBytes = Math.min(MAX_VIDEO_BYTES, Math.max(1, Number(options.maxBytes) || MAX_VIDEO_BYTES));
 
   try {
-    const args = [
-      '--no-playlist',
-      '--no-warnings',
-      '--no-progress',
-      '--socket-timeout', '12',
-      '--retries', '2',
-      '--fragment-retries', '2',
-      '--max-filesize', String(Math.floor(maxBytes / (1024 * 1024))) + 'M',
-      '--merge-output-format', 'mp4',
-      '-f', 'best[ext=mp4][height<=720]/best[ext=mp4]/18/best[height<=720]/best',
-      '-o', outTemplate,
-      '--restrict-filenames',
-      '--no-part',
-      '--extractor-args', 'youtube:player_client=android,web',
-      '--print', 'after_move:%(title)s',
-    ];
-
-    if (options.cookiesFile && existsSync(/* turbopackIgnore: true */ options.cookiesFile)) {
-      args.push('--cookies', options.cookiesFile);
-    }
-
-    args.push(url.toString());
+    const cookiesFile = resolveCookiesFile(options);
 
     if (options.runImpl) {
+      const args = buildYtDlpArgs({ url: url.toString(), outTemplate, maxBytes, cookiesFile, playerClient: null });
       const result = await options.runImpl(args, platform, dir, outTemplate);
       if (!result || !Buffer.isBuffer(result.buffer) || result.buffer.length > maxBytes || result.size > maxBytes) {
         throw new Error('O vídeo excedeu o limite de segurança de 50 MB.');
@@ -205,10 +277,15 @@ export async function downloadPlatformVideo(rawUrl, options = {}) {
       return result;
     }
 
-    const { code, stderr, stdout } = await runYtDlp(args, options.timeout || 90_000, { directory: dir, maxBytes });
-    if (code !== 0) {
-      throw new Error(friendlyYtError(stderr || stdout, platform.label));
-    }
+    const { stderr, stdout } = await runYtDlpWithFallback({
+      url: url.toString(),
+      outTemplate,
+      maxBytes,
+      cookiesFile,
+      audioOnly: false,
+      timeout: options.timeout || 90_000,
+      dir,
+    });
 
     const files = await readdir(dir);
     const videoName = files.find(f => /\.(mp4|mkv|webm|mov|m4v)$/i.test(f)) || files.find(f => !f.endsWith('.part'));
@@ -380,29 +457,16 @@ export async function downloadAudio(rawUrl, options = {}) {
   const maxBytes = Math.min(MAX_VIDEO_BYTES, Math.max(1, Number(options.maxBytes) || MAX_VIDEO_BYTES));
 
   try {
-    const args = [
-      '--no-playlist',
-      '--no-warnings',
-      '--no-progress',
-      '--socket-timeout', '12',
-      '--retries', '2',
-      '--max-filesize', String(Math.floor(maxBytes / (1024 * 1024))) + 'M',
-      '-x', '--audio-format', 'mp3', '--audio-quality', '0',
-      '-o', outTemplate,
-      '--restrict-filenames',
-      '--no-part',
-      '--print', 'after_move:%(title)s',
-      '--print', 'after_move:%(uploader)s',
-    ];
-    if (options.cookiesFile && existsSync(/* turbopackIgnore: true */ options.cookiesFile)) {
-      args.push('--cookies', options.cookiesFile);
-    }
-    args.push(target);
-
-    const { code, stderr, stdout } = await runYtDlp(args, options.timeout || 120_000, { directory: dir, maxBytes });
-    if (code !== 0) {
-      throw new Error(friendlyYtError(stderr || stdout, platform?.label || (isSearch ? 'YouTube' : 'site')));
-    }
+    const cookiesFile = resolveCookiesFile(options);
+    const { stderr, stdout } = await runYtDlpWithFallback({
+      url: target,
+      outTemplate,
+      maxBytes,
+      cookiesFile,
+      audioOnly: true,
+      timeout: options.timeout || 120_000,
+      dir,
+    });
 
     const files = await readdir(dir);
     const audioName = files.find(f => /\.(mp3|m4a|ogg|opus|wav)$/i.test(f));
@@ -460,4 +524,4 @@ export async function downloadVideo(rawUrl, options = {}) {
   }
 }
 
-export { ytDlpPath, friendlyYtError };
+export { ytDlpPath, friendlyYtError, resolveCookiesFile, buildYtDlpArgs };

@@ -1,18 +1,18 @@
 {
-  "version": "3.1.3",
-  "previousVersion": "3.1.2",
+  "version": "3.1.4",
+  "previousVersion": "3.1.3",
   "releasedAt": "2026-12-16",
   "repo": "andreiby1245-del/attbot",
   "branch": "main",
-  "title": "Bmax 2.0 v3.1.3 — Atualização 100% automática",
-  "summary": "O bot agora atualiza sozinho, sem precisar clicar no painel: checa o GitHub a cada 5 minutos (e 3s após ligar), importa, reinicia sem novo QR e avisa o grupo com @todos.",
+  "title": "Bmax 2.0 v3.1.4 — Download de vídeos corrigido (YouTube) + cookies p/ +18",
+  "summary": "Correção do erro 'Requested format is not available' no YouTube: fallback automático de player clients, suporte a cookies do navegador (dados/cookies.txt) para vídeos com login/+18 e mensagens claras de solução.",
   "highlights": [
-    "🔄 AUTOMÁTICO de verdade: ao ligar, checa em 3s e 30s; depois a cada 5 min. Se houver versão nova no GitHub (attbot/main), importa sozinho.",
-    "🛡️ Sessão preservada: sessao-whatsapp/, config.json, .env e dados/ nunca são sobrescritos; backup + rollback se a nova versão falhar.",
-    "⚡ Hot-reload quando dá: painel/extras atualizam sem derrubar o WhatsApp; núcleo religa via supervisor (main.mjs) sem novo QR.",
-    "📣 Aviso @todos automático: após atualizar, marca todo mundo do grupo com tempo de resposta do bot + velocidade da internet (sem status do PC).",
-    "🌤️ !clima com previsão dos próximos dias; 🎵 !musica baixa só o áudio MP3; 📐 figurinhas 512×512 em !f/!fs/!fsa/!fsw.",
-    "🔁 Retry inteligente: se o GitHub falhar (limite/rede), tenta de novo em 60s e registra no terminal do painel."
+    "🎬 YouTube corrigido: se um formato falha, o bot tenta outros player clients (android/ios/tv/web) automaticamente antes de desistir.",
+    "🍪 Cookies conectados: exporte do navegador (Get cookies.txt) e salve como dados/cookies.txt no PC do bot — libera vídeos com login e +18 (YouTube/TikTok/Instagram).",
+    "💡 Mensagem de erro útil: agora explica como atualizar o yt-dlp (yt-dlp -U) e conectar cookies quando o YouTube bloqueia.",
+    "🎵 !musica também usa o mesmo motor corrigido (fallback + cookies).",
+    "🌤️ !clima com previsão dos próximos dias; 📐 figurinhas 512×512 em !f/!fs/!fsa/!fsw.",
+    "🔄 Auto-update pelo GitHub preservado (sessão/backup/rollback, @todos no aviso)."
   ],
   "newCommands": [
     "!musica",
