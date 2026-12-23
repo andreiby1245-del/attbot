@@ -1765,11 +1765,12 @@ export function createWhatsAppController({
             const hasCookies = Boolean(resolveCookiesFile({ cookiesFile: config.settings.cookiesFile || process.env.YT_DLP_COOKIES }));
             await sendSafe(activeSock, jid, {
               text:
-                `📥 *Download de vídeo*\n\n` +
+                `📥 *Download de vídeo (melhor qualidade)*\n\n` +
                 `Envie o link de *Instagram Reels*, *TikTok* ou *YouTube/Shorts*:\n` +
                 `${config.settings.prefix}b https://www.instagram.com/reel/...\n` +
                 `${config.settings.prefix}b https://www.tiktok.com/@user/video/...\n` +
                 `${config.settings.prefix}b https://youtube.com/shorts/...\n\n` +
+                `Sempre na melhor qualidade disponível. Vídeos grandes (>16 MB) vão como documento para não perder qualidade.\n` +
                 `Também aceita link direto terminado em .mp4\n\n` +
                 (hasCookies
                   ? `✅ Cookies conectados (login/+18 liberado).`
@@ -1789,16 +1790,29 @@ export function createWhatsAppController({
             prefix: config.settings.prefix,
             cookiesFile: config.settings.cookiesFile || process.env.YT_DLP_COOKIES,
           });
+          const sizeMb = (clip.size / (1024 * 1024)).toFixed(1);
           const caption = clip.title
-            ? `📥 *${clip.title}*\n_${clip.platform} · ${config.settings.name} por ${config.settings.author}_`
-            : `📥 Vídeo de ${clip.platform} · ${config.settings.name} por ${config.settings.author}`;
-          await sendSafe(activeSock, jid, {
-            video: clip.buffer,
-            mimetype: clip.ext === 'webm' ? 'video/webm' : 'video/mp4',
-            caption,
-          }, rawMsg);
+            ? `📥 *${clip.title}*\n_${clip.platform} · melhor qualidade · ${sizeMb} MB · ${config.settings.name} por ${config.settings.author}_`
+            : `📥 Vídeo ${clip.platform} · melhor qualidade · ${sizeMb} MB · ${config.settings.name} por ${config.settings.author}`;
+          // WhatsApp: vídeo inline até 16 MB; acima disso envia como documento para manter a qualidade
+          const asDocument = clip.size > 16 * 1024 * 1024;
+          const safeName = `${(clip.title || 'video').replace(/[^\w\s.-]/g, '').slice(0, 60).trim() || 'video'}.${clip.ext || 'mp4'}`;
+          if (asDocument) {
+            await sendSafe(activeSock, jid, {
+              document: clip.buffer,
+              mimetype: clip.ext === 'webm' ? 'video/webm' : 'video/mp4',
+              fileName: safeName,
+              caption,
+            }, rawMsg);
+          } else {
+            await sendSafe(activeSock, jid, {
+              video: clip.buffer,
+              mimetype: clip.ext === 'webm' ? 'video/webm' : 'video/mp4',
+              caption,
+            }, rawMsg);
+          }
           state.messagesHandled += 1;
-          emitLog('BOT', `Vídeo ${clip.platform} enviado (${Math.round(clip.size / 1024)} KB)`);
+          emitLog('BOT', `Vídeo ${clip.platform} enviado em melhor qualidade (${sizeMb} MB${asDocument ? ', como documento' : ''})`);
           notifyState();
           await rewardMedia(activeSock, jid, rawMsg, sender, 'download', config);
           await publishToChannels(activeSock, {
@@ -1807,11 +1821,9 @@ export function createWhatsAppController({
             rawMsg,
             jid,
             sendContent: async targetJid =>
-              activeSock.sendMessage(targetJid, {
-                video: clip.buffer,
-                mimetype: clip.ext === 'webm' ? 'video/webm' : 'video/mp4',
-                caption,
-              }),
+              asDocument
+                ? activeSock.sendMessage(targetJid, { document: clip.buffer, mimetype: clip.ext === 'webm' ? 'video/webm' : 'video/mp4', fileName: safeName, caption })
+                : activeSock.sendMessage(targetJid, { video: clip.buffer, mimetype: clip.ext === 'webm' ? 'video/webm' : 'video/mp4', caption }),
           });
           return;
         }

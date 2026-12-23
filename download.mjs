@@ -7,8 +7,8 @@ import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import https from 'node:https';
 
-export const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
-const MAX_PUBLIC_VIDEO = MAX_VIDEO_BYTES;
+export const MAX_VIDEO_BYTES = 200 * 1024 * 1024; // melhor qualidade: até 200 MB (envia como documento se >16 MB)
+const MAX_PUBLIC_VIDEO = 50 * 1024 * 1024; // links .mp4 diretos continuam limitados por segurança
 
 const PLATFORM_PATTERNS = [
   { id: 'instagram', re: /(^|\.)instagram\.com$/i, label: 'Instagram' },
@@ -112,9 +112,13 @@ function buildYtDlpArgs({ url, outTemplate, maxBytes, cookiesFile, playerClient 
   ];
   if (audioOnly) {
     args.push('-x', '--audio-format', 'mp3', '--audio-quality', '0');
+    args.push('--audio-format', 'mp3');
   } else {
+    // Melhor qualidade possível: sem teto de altura, prefere MP4/M4A (compatível com WhatsApp)
     args.push('--merge-output-format', 'mp4');
-    args.push('-f', format || 'bestvideo[height<=720]+bestaudio/best[height<=720]/bestvideo+bestaudio/best');
+    args.push('--remux-video', 'mp4');
+    args.push('--format-sort', 'res,ext:mp4:m4a,codec:h264,codec:aac');
+    args.push('-f', format || 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best');
   }
   // cookies: yt-dlp ignora clientes android/ios quando há cookies — não forçar player_client nesse caso
   if (cookiesFile && existsSync(/* turbopackIgnore: true */ cookiesFile)) {
@@ -173,7 +177,7 @@ function runYtDlp(args, timeout = 90_000, guard = null) {
     const stop = () => { clearTimeout(timer); if (watchdog) clearInterval(watchdog); };
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
-      reject(new Error('O download demorou demais (limite de 90s). Tente um vídeo mais curto.'));
+      reject(new Error('O download demorou demais (tempo limite). Tente um vídeo mais curto ou aguarde a internet melhorar.'));
     }, timeout);
     const watchdog = guard?.directory ? setInterval(async () => {
       if (checking || exceeded) return;
@@ -202,7 +206,7 @@ function runYtDlp(args, timeout = 90_000, guard = null) {
     });
     child.once('close', code => {
       stop();
-      if (exceeded) reject(new Error('O vídeo excedeu o limite de segurança de 50 MB; download interrompido.'));
+      if (exceeded) reject(new Error('O vídeo excedeu o limite de segurança; download interrompido.'));
       else resolve({ code, stdout, stderr });
     });
   });
@@ -232,6 +236,9 @@ function friendlyYtError(stderr, platform) {
   }
   if (/http error 403|forbidden|blocked/i.test(text)) {
     return `O ${platform || 'site'} bloqueou o download agora. Aguarde um pouco e tente outro link público.`;
+  }
+  if (/file is larger than max-filesize|filesize/i.test(text)) {
+    return `Esse vídeo é grande demais mesmo na melhor qualidade (limite de segurança). Tente um vídeo mais curto ou use !musica para só o áudio.`;
   }
   if (/enoent|not found|no such file/i.test(text)) {
     return (
@@ -272,7 +279,7 @@ export async function downloadPlatformVideo(rawUrl, options = {}) {
       const args = buildYtDlpArgs({ url: url.toString(), outTemplate, maxBytes, cookiesFile, playerClient: null });
       const result = await options.runImpl(args, platform, dir, outTemplate);
       if (!result || !Buffer.isBuffer(result.buffer) || result.buffer.length > maxBytes || result.size > maxBytes) {
-        throw new Error('O vídeo excedeu o limite de segurança de 50 MB.');
+        throw new Error('O vídeo excedeu o limite de segurança.');
       }
       return result;
     }
