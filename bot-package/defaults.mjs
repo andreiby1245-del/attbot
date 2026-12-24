@@ -302,6 +302,8 @@ export function migrateConfig(input) {
   }
 
   const s = cfg.settings;
+  // v3.2.1: ler cookies direto do Chrome falha (banco travado/criptografado); o login agora é pela janela própria.
+  if (s.cookiesBrowser !== undefined) { delete s.cookiesBrowser; changed = true; }
   const setDefault = (key, value) => {
     if (s[key] === undefined) { s[key] = value; changed = true; }
   };
@@ -311,7 +313,6 @@ export function migrateConfig(input) {
   setDefault('stickerFit', 'cover');
   setDefault('stickerShowTime', 'always'); // 'always' | 'ping'
   setDefault('stickerForceStandard', true);
-  setDefault('cookiesBrowser', '');
   setDefault('startup', { ...DEFAULT_STARTUP });
   setDefault('welcomeImage', true);
   setDefault('pointsNotify', 'smart');

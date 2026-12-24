@@ -1,23 +1,18 @@
 {
-  "version": "3.1.8",
+  "version": "3.2.1",
   "previousVersion": "3.1.7",
   "releasedAt": "2026-12-16",
   "repo": "andreiby1245-del/attbot",
   "branch": "main",
-  "title": "Bmax 2.0 v3.1.8 — Corrigido erro #7271 (cookie database do Chrome)",
-  "summary": "Correção definitiva do erro 'Could not copy Chrome cookie database' (#7271): o bot não tenta mais ler o banco travado do Chrome nos downloads, cookies.txt fica em formato Netscape oficial (com cabeçalho e #HttpOnly_) e a aba Login YouTube tem os caminhos que funcionam de verdade.",
+  "title": "Bmax 2.0 v3.2.1 — Download do YouTube corrigido",
+  "summary": "Corrige o erro do banco de cookies do Chrome e melhora os downloads.",
   "highlights": [
-    "🛠️ Erro #7271 corrigido: quando o Chrome bloqueia os cookies, o bot não fica preso no modo 'ler direto do Chrome' que causava o erro em todo download.",
-    "🍪 cookies.txt 100% compatível com yt-dlp: formato Netscape oficial com cabeçalho e preservação de cookies HttpOnly_ (essenciais para login no YouTube).",
-    "✨ Aba Login YouTube clara: Método 1 recomendado (Get cookies.txt LOCALLY — funciona com Chrome 127+ mesmo com o navegador aberto), Método 2 via Firefox (funciona aberto) e opção 'Fechar navegador e importar'.",
-    "🎬 Downloads sempre na melhor qualidade e legenda mostrando a qualidade baixada (ex.: 1080p · 60fps · codecs · MB).",
-    "🔄 Auto-update pelo GitHub preservado (sessão do WhatsApp, cookies.txt e config.json protegidos)."
+    "🔧 Corrigido o erro \"Could not copy Chrome cookie database\".",
+    "🔑 Login do YouTube em janela própria, pelo painel do bot.",
+    "📥 Se a melhor qualidade for grande demais, o bot baixa a próxima que couber.",
+    "🎵 !musica mostra título e autor corretos."
   ],
-  "newCommands": [
-    "!musica",
-    "!revelar",
-    "!linkgrupo"
-  ],
+  "newCommands": [],
   "protectedPaths": [
     "sessao-whatsapp/",
     "config.json",

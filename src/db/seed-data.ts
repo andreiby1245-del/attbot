@@ -237,7 +237,7 @@ export async function runSeed(): Promise<void> {
       author: "Andrey",
       prefix: "!",
       timezone: "America/Sao_Paulo",
-      currentVersion: "3.1.8",
+      currentVersion: "3.2.1",
       repoVersion: "2.8.1",
       repoSlug: "andreiby1245-del/attbot",
       repoBranch: "main",
@@ -359,10 +359,8 @@ export async function runSeed(): Promise<void> {
   await db.update(botSettings).set({ currentVersion: "3.1.3" }).where(eqFn(botSettings.currentVersion, "3.1.1"));
   await db.update(botSettings).set({ currentVersion: "3.1.4" }).where(eqFn(botSettings.currentVersion, "3.1.2"));
   await db.update(botSettings).set({ currentVersion: "3.1.5" }).where(eqFn(botSettings.currentVersion, "3.1.3"));
-  await db.update(botSettings).set({ currentVersion: "3.1.6" }).where(eqFn(botSettings.currentVersion, "3.1.4"));
-  await db.update(botSettings).set({ currentVersion: "3.1.7" }).where(eqFn(botSettings.currentVersion, "3.1.5"));
-  await db.update(botSettings).set({ currentVersion: "3.1.8" }).where(eqFn(botSettings.currentVersion, "3.1.6"));
-  await db.update(botSettings).set({ currentVersion: "3.1.8" }).where(eqFn(botSettings.currentVersion, "3.1.7"));
+  await db.update(botSettings).set({ currentVersion: "3.2.1" }).where(eqFn(botSettings.currentVersion, "3.1.4"));
+  await db.update(botSettings).set({ currentVersion: "3.2.1" }).where(eqFn(botSettings.currentVersion, "3.1.5"));
   // aposentar comandos removidos
   for (const n of ["novidades","status","atualizar"]) {
     await db.update(botCommands).set({ enabled: false, isNew: false }).where(eqFn(botCommands.name, n));
