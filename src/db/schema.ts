@@ -13,7 +13,7 @@ export const botSettings = pgTable("bot_settings", {
   author: text("author").notNull().default("Andrey"),
   prefix: text("prefix").notNull().default("!"),
   timezone: text("timezone").notNull().default("America/Sao_Paulo"),
-  currentVersion: text("current_version").notNull().default("3.1.5"),
+  currentVersion: text("current_version").notNull().default("3.1.6"),
   repoVersion: text("repo_version").notNull().default("2.8.1"),
   repoSlug: text("repo_slug").notNull().default("andreiby1245-del/attbot"),
   repoBranch: text("repo_branch").notNull().default("main"),

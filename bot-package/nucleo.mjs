@@ -483,6 +483,52 @@ if (process.argv.includes('--console')) {
         });
         return;
       }
+      if (req.method === 'GET' && url.pathname === '/cookies') {
+        const { readFile: rf, stat: st } = await import('node:fs/promises');
+        const cookiesPath = join(dataDir, 'cookies.txt');
+        let connected = false, count = 0, domains = [], updatedAt = null;
+        try {
+          const raw = await rf(cookiesPath, 'utf8');
+          const lines = raw.split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith('#'));
+          count = lines.length;
+          domains = [...new Set(lines.map(s => { try { return new URL('https://' + s.split(/\s+/)[0]).hostname; } catch { return s.split(/\s+/)[0]; } }).filter(Boolean))].slice(0, 8);
+          connected = count > 0;
+          const info = await st(cookiesPath).catch(() => null);
+          updatedAt = info?.mtime ? new Date(info.mtime).toISOString() : null;
+        } catch {}
+        sendJson(200, { cookies: { connected, count, domains, path: 'dados/cookies.txt', updatedAt } });
+        return;
+      }
+      if (req.method === 'POST' && url.pathname === '/cookies') {
+        if (!isLocalOrigin()) { sendJson(403, { error: 'Origem não permitida.' }); return; }
+        const body = await readJsonBody();
+        const cookiesPath = join(dataDir, 'cookies.txt');
+        const { mkdir: mk, writeFile: wf, rm: rmf, readFile: rf2 } = await import('node:fs/promises');
+        if (body.action === 'save') {
+          const txt = String(body.cookies || '').trim();
+          if (!txt) throw new Error('Cole o conteúdo do cookies.txt.');
+          const lines = txt.split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith('#'));
+          if (lines.length < 1) throw new Error('Nenhum cookie válido encontrado. Exporte no formato Netscape (Get cookies.txt).');
+          await mk(dataDir, { recursive: true });
+          await wf(cookiesPath, txt.endsWith('\n') ? txt : txt + '\n', 'utf8');
+          pushLog({ level: 'OK', text: `Conta conectada para downloads: ${lines.length} cookies salvos em dados/cookies.txt.` });
+          const domains = [...new Set(lines.map(s => s.split(/\s+/)[0]))].slice(0, 8);
+          sendJson(200, { cookies: { connected: true, count: lines.length, domains, path: 'dados/cookies.txt', updatedAt: new Date().toISOString() } });
+          return;
+        }
+        if (body.action === 'clear') {
+          await rmf(cookiesPath, { force: true }).catch(() => {});
+          pushLog({ level: 'WARN', text: 'Cookies de download removidos (conta desconectada).' });
+          sendJson(200, { cookies: { connected: false, count: 0, domains: [], path: 'dados/cookies.txt', updatedAt: null } });
+          return;
+        }
+        if (body.action === 'test') {
+          const exists = await rf2(cookiesPath, 'utf8').then(() => true, () => false);
+          sendJson(200, { message: exists ? 'Cookies presentes. Faça um !b com o link para testar.' : 'Nenhum cookie conectado ainda. Cole o cookies.txt e clique em Conectar.' });
+          return;
+        }
+        throw new Error('Ação de cookies inválida.');
+      }
       if (req.method === 'GET' && url.pathname === '/api/plus') {
         sendJson(200, await plusState());
         return;

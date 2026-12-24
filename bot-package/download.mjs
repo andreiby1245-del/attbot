@@ -104,11 +104,17 @@ function buildYtDlpArgs({ url, outTemplate, maxBytes, cookiesFile, playerClient 
     '--socket-timeout', '12',
     '--retries', '3',
     '--fragment-retries', '3',
+    '--concurrent-fragments', '4',
     '--max-filesize', String(Math.floor(maxBytes / (1024 * 1024))) + 'M',
     '-o', outTemplate,
     '--restrict-filenames',
     '--no-part',
     '--print', 'after_move:%(title)s',
+    '--print', 'after_move:%(height)s',
+    '--print', 'after_move:%(fps)s',
+    '--print', 'after_move:%(vcodec)s',
+    '--print', 'after_move:%(acodec)s',
+    '--print', 'after_move:%(format_id)s',
   ];
   if (audioOnly) {
     args.push('-x', '--audio-format', 'mp3', '--audio-quality', '0');
@@ -310,7 +316,14 @@ export async function downloadPlatformVideo(rawUrl, options = {}) {
     }
 
     const buffer = await readFile(filePath);
-    const title = String(stdout.split(/\r?\n/).filter(Boolean).at(-1) || '').replace(/[\r\n\u0000-\u001f]/g, ' ').slice(0, 80);
+    const lines = String(stdout || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const title = (lines[0] || '').replace(/[\r\n\u0000-\u001f]/g, ' ').slice(0, 80);
+    const height = Number(lines[1] || 0) || null;
+    const fps = Number(lines[2] || 0) || null;
+    const vcodec = (lines[3] || '').replace(/[\r\n\u0000-\u001f]/g, ' ').slice(0, 30) || null;
+    const acodec = (lines[4] || '').replace(/[\r\n\u0000-\u001f]/g, ' ').slice(0, 30) || null;
+    const formatId = (lines[5] || '').replace(/[\r\n\u0000-\u001f]/g, ' ').slice(0, 40) || null;
+    const qualityLabel = height ? `${height}p${fps ? ` · ${fps}fps` : ''}` : 'melhor qualidade';
 
     return {
       buffer,
@@ -320,6 +333,12 @@ export async function downloadPlatformVideo(rawUrl, options = {}) {
       title,
       url: url.toString(),
       ext: videoName.split('.').pop() || 'mp4',
+      quality: qualityLabel,
+      height,
+      fps,
+      vcodec,
+      acodec,
+      formatId,
     };
   } finally {
     try {

@@ -1791,9 +1791,11 @@ export function createWhatsAppController({
             cookiesFile: config.settings.cookiesFile || process.env.YT_DLP_COOKIES,
           });
           const sizeMb = (clip.size / (1024 * 1024)).toFixed(1);
+          const qLabel = clip.quality || (clip.height ? `${clip.height}p` : 'melhor qualidade');
+          const codecTxt = clip.vcodec && clip.vcodec !== 'none' ? ` · ${clip.vcodec}${clip.acodec && clip.acodec !== 'none' ? '/' + clip.acodec : ''}` : '';
           const caption = clip.title
-            ? `📥 *${clip.title}*\n_${clip.platform} · melhor qualidade · ${sizeMb} MB · ${config.settings.name} por ${config.settings.author}_`
-            : `📥 Vídeo ${clip.platform} · melhor qualidade · ${sizeMb} MB · ${config.settings.name} por ${config.settings.author}`;
+            ? `📥 *${clip.title}*\n_${clip.platform} · ${qLabel}${codecTxt} · ${sizeMb} MB · ${config.settings.name} por ${config.settings.author}_`
+            : `📥 Vídeo ${clip.platform} · ${qLabel}${codecTxt} · ${sizeMb} MB · ${config.settings.name} por ${config.settings.author}`;
           // WhatsApp: vídeo inline até 16 MB; acima disso envia como documento para manter a qualidade
           const asDocument = clip.size > 16 * 1024 * 1024;
           const safeName = `${(clip.title || 'video').replace(/[^\w\s.-]/g, '').slice(0, 60).trim() || 'video'}.${clip.ext || 'mp4'}`;
@@ -1812,7 +1814,7 @@ export function createWhatsAppController({
             }, rawMsg);
           }
           state.messagesHandled += 1;
-          emitLog('BOT', `Vídeo ${clip.platform} enviado em melhor qualidade (${sizeMb} MB${asDocument ? ', como documento' : ''})`);
+          emitLog('BOT', `Vídeo ${clip.platform} enviado (${qLabel}${codecTxt}, ${sizeMb} MB${asDocument ? ', como documento' : ''})`);
           notifyState();
           await rewardMedia(activeSock, jid, rawMsg, sender, 'download', config);
           await publishToChannels(activeSock, {

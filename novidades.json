@@ -1,15 +1,15 @@
 {
-  "version": "3.1.5",
-  "previousVersion": "3.1.4",
+  "version": "3.1.6",
+  "previousVersion": "3.1.5",
   "releasedAt": "2026-12-16",
   "repo": "andreiby1245-del/attbot",
   "branch": "main",
-  "title": "Bmax 2.0 v3.1.5 — Vídeos sempre na melhor qualidade",
-  "summary": "Download de vídeos agora sempre na melhor qualidade possível (sem teto 720p), com fallback de player clients, cookies para +18 e envio como documento quando o arquivo é grande.",
+  "title": "Bmax 2.0 v3.1.6 — Aba Login YouTube + qualidade mostrada no download",
+  "summary": "Nova aba Login YouTube no painel local para conectar cookies (login/+18), downloads sempre na melhor qualidade com a qualidade exibida na legenda e desempenho melhorado.",
   "highlights": [
-    "🎬 Melhor qualidade sempre: sem limite de 720p — baixa a maior resolução disponível (até 4K quando houver) e mescla vídeo+áudio em MP4.",
-    "📦 Arquivos grandes preservados: vídeos >16 MB são enviados como documento para não perder qualidade no WhatsApp.",
-    "🍪 Cookies + fallback de clientes: corrige 'Requested format is not available' no YouTube e libera +18/login com dados/cookies.txt.",
+    "🔑 Nova aba Login YouTube no painel local: cole o cookies.txt do navegador e conecte sua conta para baixar vídeos com login/+18 (YouTube/TikTok/Instagram).",
+    "🎬 Qualidade mostrada: a legenda do vídeo baixado agora informa a qualidade exata (ex.: 1080p · 60fps · H264/AAC · 45 MB).",
+    "⚡ Melhor desempenho: downloads com fragmentos concorrentes (4x) e fallback automático de player clients do YouTube.",
     "🎵 !musica em MP3 qualidade máxima; 🌤️ !clima com previsão; 📐 figurinhas 512×512.",
     "🔄 Auto-update pelo GitHub preservado (sessão/backup/rollback, @todos no aviso)."
   ],

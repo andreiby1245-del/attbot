@@ -169,6 +169,7 @@
       <button class="nav-btn" data-page="rank" onclick="go('rank')">🏆 Ranking &amp; Jogos</button>
       <button class="nav-btn" data-page="limits" onclick="go('limits')">⏱️ Intervalos &amp; IA grátis</button>
       <button class="nav-btn" data-page="updates" onclick="go('updates')">⬇️ Atualizações <span class="nav-pill" id="updatePill">OK</span></button>
+      <button class="nav-btn" data-page="login" onclick="go('login')">🔑 Login YouTube <span class="nav-pill" id="loginPill">—</span></button>
       <div class="nav-cap">DESENVOLVIMENTO</div>
       <button class="nav-btn" data-page="terminal" onclick="go('terminal')">Terminal</button>
       <button class="nav-btn" data-page="extensions" onclick="go('extensions')">Extensões &amp; PC</button>
@@ -218,6 +219,7 @@
       <section id="view-rank" style="display:none"></section>
       <section id="view-limits" style="display:none"></section>
       <section id="view-updates" style="display:none"></section>
+      <section id="view-login" style="display:none"></section>
     </div>
   </div>
 </div>
@@ -275,6 +277,7 @@ const PAGE_META = {
   rank: ['Ranking & Jogos', 'PONTOS · JOGOS · NÍVEIS', 'Veja quem mais cria figurinhas, baixa vídeos e vence os jogos — e ajuste quanto vale cada ação.'],
   limits: ['Intervalos & IA grátis', 'TEMPOS · LIMITES · CHAVES', 'Defina o tempo entre comandos, o limite diário de IA por pessoa e conecte uma IA gratuita.'],
   updates: ['Atualizações', 'IMPORTAR SEM FECHAR O BOT', 'Quando houver versão nova na origem, importe por aqui: o bot troca os arquivos e religa sozinho.'],
+  login: ['Login YouTube', 'COOKIES · LOGIN · +18', 'Conecte sua conta do YouTube/TikTok/Instagram para baixar vídeos com login ou +18.'], 
 };
 
 let currentPage = 'overview';
@@ -420,6 +423,7 @@ function renderCurrent(){
   else if (currentPage === 'rank') renderRank();
   else if (currentPage === 'limits') renderLimits();
   else if (currentPage === 'updates') renderUpdates();
+  else if (currentPage === 'login') renderLogin();
 }
 
 function renderOverview(){
@@ -663,6 +667,91 @@ function renderExtensions(){
       <strong>Como abrir no PC todos os dias:</strong> dê 2 cliques em <code>INICIAR-WINDOWS.bat</code> (Windows) ou rode <code>bash iniciar.sh</code> (Linux/Mac/Git Bash). A sessão fica salva em <code>sessao-whatsapp/</code> e este painel abre em <code>http://127.0.0.1:3001</code>.
     </div>
   `;
+}
+
+let loginState = null;
+async function loadLoginState(){
+  try { loginState = await api('/cookies'); } catch { loginState = null; }
+  const pill = document.getElementById('loginPill');
+  if (pill) {
+    const on = Boolean(loginState?.connected);
+    pill.textContent = on ? 'ON' : '—';
+    pill.className = 'nav-pill' + (on ? ' on' : '');
+  }
+}
+function renderLogin(){
+  const s = loginState || {};
+  const connected = Boolean(s.connected);
+  const count = Number(s.count || 0);
+  const domains = Array.isArray(s.domains) ? s.domains : [];
+  document.getElementById('view-login').innerHTML = `
+    <div class="grid-2">
+      <div class="panel">
+        <div class="panel-hd"><h2>🔑 Conectar conta (YouTube / TikTok / Instagram)</h2><span class="tag">${connected ? 'Conectado' : 'Não conectado'}</span></div>
+        <div class="form-pad">
+          <p style="margin:0;font-size:13px;line-height:1.65;color:#c9d2ca">
+            Vídeos com <b>login</b> ou <b>+18</b> só baixam com cookies da sua conta. Cole abaixo o conteúdo do arquivo <code>cookies.txt</code> (formato Netscape) exportado do navegador.
+          </p>
+          <div class="note" style="margin:0">
+            <strong>Como exportar:</strong> no PC, logado no YouTube, instale a extensão <b>Get cookies.txt</b> (ou use o exportador do navegador), clique no ícone e copie o texto. Cole aqui e clique em <b>Conectar</b>. O bot salva em <code>dados/cookies.txt</code> e passa a baixar vídeos com login/+18.
+          </div>
+          <label class="fld">Conteúdo do cookies.txt (Netscape)
+            <textarea id="loginCookiesIn" rows="9" placeholder="# Netscape HTTP Cookie File&#10;.youtube.com&#9;TRUE&#9;/&#9;TRUE&#9;0&#9;VISITOR_INFO1_LIVE&#9;...&#10;.youtube.com&#9;TRUE&#9;/&#9;TRUE&#9;0&#9;__Secure-3PSID&#9;..."></textarea>
+          </label>
+          <div class="btn-row">
+            <button class="btn pri" onclick="saveLoginCookies()">Conectar conta</button>
+            <button class="btn" onclick="testLoginCookies()">Testar download</button>
+            <button class="btn danger" onclick="clearLoginCookies()">Desconectar</button>
+          </div>
+          <small style="color:var(--muted);font-size:11px">Nunca compartilhe seus cookies. Eles ficam só no seu PC (dados/cookies.txt) e nunca são enviados para o GitHub.</small>
+        </div>
+      </div>
+      <div style="display:grid;gap:14px;align-content:start">
+        <div class="panel">
+          <div class="panel-hd"><h2>Status da conexão</h2></div>
+          <div class="form-pad" style="font-size:13px">
+            <div>Estado: <b style="color:${connected ? '#b6ed85' : '#e0a390'}">${connected ? '✅ Conectado' : '❌ Não conectado'}</b></div>
+            <div>Cookies válidos: <b>${count}</b></div>
+            <div>Domínios: <b>${domains.length ? domains.join(', ') : '—'}</b></div>
+            <div>Arquivo: <code>${esc(s.path || 'dados/cookies.txt')}</code></div>
+            ${s.updatedAt ? `<div>Atualizado em: <b>${esc(new Date(s.updatedAt).toLocaleString('pt-BR'))}</b></div>` : ''}
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-hd"><h2>Qualidade dos downloads</h2></div>
+          <div class="form-pad" style="font-size:13px;line-height:1.65;color:#c9d2ca">
+            O bot sempre baixa a <b>melhor qualidade possível</b> (sem teto 720p) e mostra a qualidade na legenda (ex.: <code>1080p · 60fps · H264/AAC · 45 MB</code>). Vídeos grandes (&gt;16 MB) vão como documento para não perder qualidade.
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+  void loadLoginState();
+}
+async function saveLoginCookies(){
+  const txt = document.getElementById('loginCookiesIn').value.trim();
+  if (!txt) { toast('Cole o conteúdo do cookies.txt antes.', true); return; }
+  try {
+    const d = await api('/cookies', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'save', cookies: txt }) });
+    loginState = d.cookies;
+    toast(`Conta conectada! ${d.cookies.count} cookies salvos.`);
+    renderLogin();
+  } catch (e) { toast(e.message, true); }
+}
+async function testLoginCookies(){
+  try {
+    const d = await api('/cookies', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'test' }) });
+    toast(d.message || 'Teste concluído.');
+  } catch (e) { toast(e.message, true); }
+}
+async function clearLoginCookies(){
+  if (!confirm('Desconectar a conta e apagar os cookies salvos?')) return;
+  try {
+    const d = await api('/cookies', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'clear' }) });
+    loginState = d.cookies;
+    toast('Conta desconectada.');
+    renderLogin();
+  } catch (e) { toast(e.message, true); }
 }
 
 async function waAct(action){
