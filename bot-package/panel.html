@@ -169,7 +169,7 @@
       <button class="nav-btn" data-page="rank" onclick="go('rank')">🏆 Ranking &amp; Jogos</button>
       <button class="nav-btn" data-page="limits" onclick="go('limits')">⏱️ Intervalos &amp; IA grátis</button>
       <button class="nav-btn" data-page="updates" onclick="go('updates')">⬇️ Atualizações <span class="nav-pill" id="updatePill">OK</span></button>
-      <button class="nav-btn" data-page="login" onclick="go('login')">🔑 Login YouTube <span class="nav-pill" id="loginPill">—</span></button>
+      <button class="nav-btn" data-page="login" onclick="go('login')">🔑 Login YouTube / X <span class="nav-pill" id="loginPill">—</span></button>
       <div class="nav-cap">DESENVOLVIMENTO</div>
       <button class="nav-btn" data-page="terminal" onclick="go('terminal')">Terminal</button>
       <button class="nav-btn" data-page="extensions" onclick="go('extensions')">Extensões &amp; PC</button>
@@ -695,26 +695,27 @@ function paintLogin(){
   document.getElementById('view-login').innerHTML = `
     <div class="grid-2">
       <div class="panel">
-        <div class="panel-hd"><h2>▶️ Conta do YouTube</h2><span class="tag">${waiting ? 'Aguardando login' : s.youtube ? 'Conectado' : 'Não conectado'}</span></div>
+        <div class="panel-hd"><h2>▶️ Contas de download (YouTube e X)</h2><span class="tag">${waiting ? 'Aguardando login' : (s.youtube || s.twitter) ? 'Conectado' : 'Não conectado'}</span></div>
         <div class="form-pad">
-          <p style="margin:0;line-height:1.65">Clique no botão: o navegador abre no YouTube <b>neste PC</b>. Entre na sua conta e a janela fecha sozinha. A senha é digitada direto no Google; o bot não a vê.</p>
+          <p style="margin:0;line-height:1.65">Clique no botão: o navegador abre na página oficial <b>neste PC</b>. Entre na sua conta e a janela fecha sozinha. A senha é digitada direto no site; o bot não a vê. Vídeos públicos do X (Twitter) já baixam sem login.</p>
           ${s.login?.message ? `<div class="note" style="margin:0">${esc(s.login.message)}</div>` : ''}
           ${s.browser === false ? '<div class="note" style="margin:0">Chrome, Edge ou Brave não encontrado neste PC.</div>' : ''}
           <div class="btn-row">
-            ${waiting ? '<button class="btn" onclick="cookiesAction(\'cancel\')">Cancelar</button>' : `<button class="btn pri" onclick="cookiesAction('login')">${s.youtube ? 'Entrar novamente' : 'Entrar com YouTube'}</button>`}
-            ${s.connected ? '<button class="btn danger" onclick="clearLoginCookies()">Desconectar</button>' : ''}
+            ${waiting ? '<button class="btn" onclick="cookiesAction(\'cancel\')">Cancelar</button>' : `<button class="btn pri" onclick="cookiesAction('login',{site:'youtube'})">${s.youtube ? 'Reconectar YouTube' : 'Entrar com YouTube'}</button><button class="btn" onclick="cookiesAction('login',{site:'twitter'})">${s.twitter ? 'Reconectar X (Twitter)' : 'Entrar com X (Twitter)'}</button>`}
+            ${s.connected ? '<button class="btn danger" onclick="clearLoginCookies()">Desconectar tudo</button>' : ''}
           </div>
-          <div class="note" style="margin:0"><strong>Atenção:</strong> quem usar <code>${esc(appConfig.settings.prefix)}b</code> no WhatsApp baixa com esta conta, inclusive vídeos que só ela pode ver. O YouTube pode restringir contas usadas assim: prefira uma conta secundária.</div>
+          <div class="note" style="margin:0"><strong>Atenção:</strong> quem usar <code>${esc(appConfig.settings.prefix)}b</code> no WhatsApp baixa com estas contas, inclusive vídeos que só elas podem ver. Prefira contas secundárias.</div>
         </div>
       </div>
       <div class="panel">
         <div class="panel-hd"><h2>Situação</h2></div>
         <div class="form-pad">
           <div>Sessão do YouTube: <b>${s.youtube ? '✅ ativa' : '❌ não conectada'}</b></div>
+          <div>Sessão do X (Twitter): <b>${s.twitter ? '✅ ativa' : '⚪ opcional (públicos já funcionam)'}</b></div>
           <div>Cookies salvos: <b>${Number(s.count || 0)}</b></div>
           <div>Sites: <b>${esc((s.domains || []).join(', ') || '—')}</b></div>
           <details id="loginManual" ${open}>
-            <summary>Colar cookies.txt manualmente (TikTok, Instagram)</summary>
+            <summary>Colar cookies.txt manualmente (TikTok, Instagram, X)</summary>
             <textarea id="loginCookiesIn" rows="7" style="width:100%;margin:8px 0;background:#131814" placeholder="# Netscape HTTP Cookie File">${esc(draft)}</textarea>
             <button class="btn" onclick="saveLoginCookies()">Salvar cookies colados</button>
           </details>

@@ -148,7 +148,7 @@ const INTENT_PATTERNS = [
 ];
 
 const URL_RE = /(https?:\/\/[^\s"'<>]+)/i;
-const PLATFORM_RE = /(instagram\.com|tiktok\.com|youtube\.com|youtu\.be|twitter\.com|x\.com|facebook\.com|fb\.watch|kwai\.com|vm\.tiktok\.com|vt\.tiktok\.com)/i;
+const PLATFORM_RE = /(instagram\.com|tiktok\.com|youtube\.com|youtu\.be|twitter\.com|x\.com|t\.co|fxtwitter\.com|vxtwitter\.com|fixupx\.com|fixvx\.com|facebook\.com|fb\.watch|kwai\.com|vm\.tiktok\.com|vt\.tiktok\.com)/i;
 
 export function normalizeText(input) {
   return String(input || '')

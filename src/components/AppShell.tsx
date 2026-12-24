@@ -49,7 +49,7 @@ const NAV_ITEMS: Array<{
     id: "github",
     label: "GitHub & Sync",
     title: "GitHub & Atualização Automática",
-    subtitle: "Importação contínua sem perder a conexão do WhatsApp e pacote v3.2.1",
+    subtitle: "Importação contínua sem perder a conexão do WhatsApp e pacote v3.2.2",
     icon: GitBranch,
   },
   {
@@ -378,7 +378,7 @@ export function AppShell() {
               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-emerald-800"
             >
               <Download className="h-3.5 w-3.5" />
-              <span>Baixar v3.2.1</span>
+              <span>Baixar v3.2.2</span>
             </a>
           </div>
         </header>

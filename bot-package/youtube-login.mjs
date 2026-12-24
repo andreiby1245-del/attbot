@@ -1,18 +1,19 @@
 /**
- * Login do YouTube pelo navegador do próprio PC.
+ * Login do YouTube e X (Twitter) pelo navegador do próprio PC.
  *
  * Abre o Chrome/Edge num perfil separado (dados/perfil-youtube), o dono faz o
- * login na página real do Google e o bot lê somente os cookies de youtube.com e
- * google.com para o yt-dlp. A senha nunca passa pelo bot.
+ * login na página oficial e o bot lê somente os cookies daquela plataforma para
+ * o yt-dlp. A senha nunca passa pelo bot.
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-const LOGIN_URL = 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const isGoogle = domain => /(^|\.)(youtube\.com|google\.com)$/i.test(String(domain).replace(/^#HttpOnly_/, '').replace(/^\./, ''));
+const cleanDomain = domain => String(domain || '').replace(/^#HttpOnly_/, '').replace(/^\./, '');
+const isGoogle = domain => /(^|\.)(youtube\.com|google\.com)$/i.test(cleanDomain(domain));
+const isTwitter = domain => /(^|\.)(x\.com|twitter\.com)$/i.test(cleanDomain(domain));
 
 export function findBrowser() {
   const env = process.env;
@@ -36,6 +37,28 @@ export function hasYoutubeSession(cookies) {
   const names = new Set(cookies.filter(c => /youtube\.com$/i.test(c.domain)).map(c => c.name));
   return names.has('LOGIN_INFO') && (names.has('SAPISID') || names.has('__Secure-3PSID') || names.has('SID'));
 }
+
+export function hasTwitterSession(cookies) {
+  const names = new Set(cookies.filter(c => /(^|\.)(x\.com|twitter\.com)$/i.test(cleanDomain(c.domain))).map(c => c.name));
+  return names.has('auth_token') && names.has('ct0');
+}
+
+const SITES = {
+  youtube: {
+    id: 'youtube',
+    label: 'YouTube',
+    loginUrl: 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F',
+    matchDomain: isGoogle,
+    hasSession: hasYoutubeSession,
+  },
+  twitter: {
+    id: 'twitter',
+    label: 'X (Twitter)',
+    loginUrl: 'https://x.com/i/flow/login',
+    matchDomain: isTwitter,
+    hasSession: hasTwitterSession,
+  },
+};
 
 export function toNetscape(cookies) {
   return cookies.map(c => [
@@ -77,25 +100,25 @@ async function connectCdp(url) {
   };
 }
 
-export function createYoutubeLogin({ dataDir, onLog = () => {}, browserPath = null, extraArgs = [], startUrl = LOGIN_URL, pollMs = 2000, timeoutMs = 5 * 60_000, onBrowser = null }) {
+export function createYoutubeLogin({ dataDir, onLog = () => {}, browserPath = null, extraArgs = [], startUrl = null, pollMs = 2000, timeoutMs = 5 * 60_000, onBrowser = null }) {
   const profileDir = join(dataDir, 'perfil-youtube');
   const cookiesPath = join(dataDir, 'cookies.txt');
-  let state = { phase: 'idle', message: '' };
+  let state = { phase: 'idle', site: 'youtube', message: '' };
   let child = null;
 
-  const set = (phase, message) => { state = { phase, message }; };
+  const set = (phase, message, site = state.site) => { state = { phase, site, message }; };
   const kill = () => { try { child?.kill(); } catch {} child = null; };
 
-  async function saveCookies(cookies) {
+  async function saveCookies(cookies, siteDef) {
     const old = await readFile(cookiesPath, 'utf8').catch(() => '');
-    // Mantém cookies colados de outros sites (TikTok, Instagram).
-    const others = cookieLines(old).filter(line => !isGoogle(line.split('\t')[0]));
-    const lines = ['# Netscape HTTP Cookie File', ...others, ...toNetscape(cookies.filter(c => isGoogle(c.domain)))];
+    // Mantém cookies de outras plataformas intactos.
+    const others = cookieLines(old).filter(line => !siteDef.matchDomain(line.split('\t')[0]));
+    const lines = ['# Netscape HTTP Cookie File', ...others, ...toNetscape(cookies.filter(c => siteDef.matchDomain(c.domain)))];
     await writeFile(cookiesPath, lines.join('\n') + '\n', { encoding: 'utf8', mode: 0o600 });
     await chmod(cookiesPath, 0o600).catch(() => {});
   }
 
-  async function watch(proc) {
+  async function watch(proc, siteDef) {
     const portFile = join(profileDir, 'DevToolsActivePort');
     const deadline = Date.now() + timeoutMs;
     let cdp = null;
@@ -112,19 +135,19 @@ export function createYoutubeLogin({ dataDir, onLog = () => {}, browserPath = nu
       if (onBrowser) await onBrowser(cdp);
       while (alive() && Date.now() < deadline) {
         const { cookies } = await cdp.send('Storage.getCookies');
-        if (hasYoutubeSession(cookies)) {
-          await sleep(pollMs); // deixa o Google terminar de gravar a sessão
-          await saveCookies((await cdp.send('Storage.getCookies')).cookies);
-          set('connected', 'Login concluído. Conta do YouTube conectada.');
-          onLog({ level: 'OK', text: 'YouTube conectado pelo navegador.' });
+        if (siteDef.hasSession(cookies)) {
+          await sleep(pollMs); // deixa o site terminar de gravar a sessão
+          await saveCookies((await cdp.send('Storage.getCookies')).cookies, siteDef);
+          set('connected', `Login concluído. Conta do ${siteDef.label} conectada.`, siteDef.id);
+          onLog({ level: 'OK', text: `${siteDef.label} conectado pelo navegador.` });
           await cdp.send('Browser.close').catch(() => {});
           return;
         }
         await sleep(pollMs);
       }
-      if (child === proc) set('error', Date.now() >= deadline ? 'O tempo de login acabou. Tente novamente.' : 'A janela foi fechada antes de concluir o login.');
+      if (child === proc) set('error', Date.now() >= deadline ? 'O tempo de login acabou. Tente novamente.' : 'A janela foi fechada antes de concluir o login.', siteDef.id);
     } catch (error) {
-      if (child === proc) set('error', alive() ? String(error.message || error) : 'A janela foi fechada antes de concluir o login.');
+      if (child === proc) set('error', alive() ? String(error.message || error) : 'A janela foi fechada antes de concluir o login.', siteDef.id);
     } finally {
       cdp?.close();
       if (child === proc) setTimeout(() => { if (child === proc) kill(); }, 1500).unref?.();
@@ -133,24 +156,38 @@ export function createYoutubeLogin({ dataDir, onLog = () => {}, browserPath = nu
 
   return {
     status: () => ({ ...state }),
-    async start() {
+    async start(siteKey = 'youtube') {
+      const normalized = siteKey === 'x' || siteKey === 'twitter' ? 'twitter' : 'youtube';
+      const siteDef = SITES[normalized];
       if (state.phase === 'waiting') return { ...state };
       const bin = browserPath || findBrowser();
       if (!bin) throw new Error('Não encontrei Chrome, Edge ou Brave neste PC. Instale um deles ou defina BROWSER_PATH no .env.');
       kill();
-      set('waiting', 'Faça o login na janela do navegador que abriu no PC do bot.');
+      set('waiting', `Faça o login do ${siteDef.label} na janela do navegador que abriu no PC do bot.`, siteDef.id);
       await mkdir(profileDir, { recursive: true });
       await rm(join(profileDir, 'DevToolsActivePort'), { force: true });
-      const proc = spawn(bin, [`--user-data-dir=${profileDir}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', ...extraArgs, startUrl], { stdio: 'ignore' });
+      const url = startUrl || siteDef.loginUrl;
+      const proc = spawn(bin, [`--user-data-dir=${profileDir}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', ...extraArgs, url], { stdio: 'ignore' });
       child = proc;
-      proc.on('error', () => { if (child === proc) set('error', 'Não consegui abrir o navegador.'); });
-      void watch(proc);
+      proc.on('error', () => { if (child === proc) set('error', 'Não consegui abrir o navegador.', siteDef.id); });
+      void watch(proc, siteDef);
       return { ...state };
     },
     cancel() { kill(); set('idle', ''); },
-    async disconnect() {
+    async disconnect(siteKey = 'all') {
       kill();
       set('idle', '');
+      if (siteKey === 'youtube' || siteKey === 'twitter' || siteKey === 'x') {
+        const siteDef = SITES[siteKey === 'x' ? 'twitter' : siteKey];
+        const old = await readFile(cookiesPath, 'utf8').catch(() => '');
+        const kept = cookieLines(old).filter(line => !siteDef.matchDomain(line.split('\t')[0]));
+        if (kept.length) {
+          await writeFile(cookiesPath, ['# Netscape HTTP Cookie File', ...kept].join('\n') + '\n', { encoding: 'utf8', mode: 0o600 });
+        } else {
+          await rm(cookiesPath, { force: true });
+        }
+        return;
+      }
       await rm(cookiesPath, { force: true });
       await rm(profileDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 250 });
     },

@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -10,11 +10,15 @@ import https from 'node:https';
 export const MAX_VIDEO_BYTES = 200 * 1024 * 1024; // melhor qualidade: até 200 MB (envia como documento se >16 MB)
 const MAX_PUBLIC_VIDEO = 50 * 1024 * 1024; // links .mp4 diretos continuam limitados por segurança
 
+const TWITTER_MIRROR_RE = /(^|\.)(fxtwitter\.com|vxtwitter\.com|fixupx\.com|fixvx\.com|twittpr\.com|xcancel\.com)$/i;
+const TWITTER_HOST_RE = /(^|\.)(twitter\.com|x\.com|t\.co|fxtwitter\.com|vxtwitter\.com|fixupx\.com|fixvx\.com|twittpr\.com|xcancel\.com)$/i;
+const TWIMG_VIDEO_RE = /(^|\.)twimg\.com$/i;
+
 const PLATFORM_PATTERNS = [
   { id: 'instagram', re: /(^|\.)instagram\.com$/i, label: 'Instagram' },
   { id: 'tiktok', re: /(^|\.)(tiktok\.com|vm\.tiktok\.com|vt\.tiktok\.com)$/i, label: 'TikTok' },
   { id: 'youtube', re: /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i, label: 'YouTube' },
-  { id: 'twitter', re: /(^|\.)(twitter\.com|x\.com|t\.co)$/i, label: 'X/Twitter' },
+  { id: 'twitter', re: TWITTER_HOST_RE, label: 'X/Twitter' },
   { id: 'facebook', re: /(^|\.)(facebook\.com|fb\.watch|fb\.com)$/i, label: 'Facebook' },
   { id: 'kwai', re: /(^|\.)(kwai\.com|kwai\.video|kw\.ai)$/i, label: 'Kwai' },
   { id: 'pinterest', re: /(^|\.)(pinterest\.com|pin\.it)$/i, label: 'Pinterest' },
@@ -32,9 +36,18 @@ const PLATFORM_PATTERNS = [
   { id: 'odysee', re: /(^|\.)(odysee\.com)$/i, label: 'Odysee' },
 ];
 
+/** Extrai o primeiro link http(s) de um texto, removendo pontuação colada no final. */
+export function extractUrl(input) {
+  const raw = String(input || '').trim();
+  if (!raw) return '';
+  const match = raw.match(/https?:\/\/[^\s"'<>]+/i);
+  const candidate = match ? match[0] : raw.split(/\s+/)[0];
+  return candidate.replace(/[.,;!?)\]}>]+$/, '');
+}
+
 export function detectPlatform(rawUrl) {
   try {
-    const url = new URL(String(rawUrl).trim());
+    const url = new URL(extractUrl(rawUrl));
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
     const host = url.hostname.toLowerCase().replace(/^www\./, '');
     for (const p of PLATFORM_PATTERNS) {
@@ -48,6 +61,51 @@ export function detectPlatform(rawUrl) {
 
 export function isPlatformUrl(rawUrl) {
   return Boolean(detectPlatform(rawUrl));
+}
+
+/**
+ * Normaliza links do X/Twitter (mobile.x.com, twitter.com, fxtwitter, fixupx, vxtwitter, http://)
+ * para https://x.com/... e extrai { tweetId, user, mediaIndex } quando for um post.
+ */
+export function parseTwitterStatusUrl(rawUrl) {
+  try {
+    const url = new URL(extractUrl(rawUrl));
+    const host = url.hostname.toLowerCase().replace(/^www\./, '');
+    if (!TWITTER_HOST_RE.test(host) || /(^|\.)t\.co$/i.test(host)) return null;
+    const path = url.pathname;
+    let match = path.match(/^\/(?:i\/web\/|i\/)?status(?:es)?\/(\d{1,25})(?:\/video\/(\d{1,2}))?/i);
+    if (match) {
+      return {
+        user: 'i',
+        tweetId: match[1],
+        mediaIndex: match[2] ? Math.max(1, Number(match[2])) : 1,
+        canonicalUrl: `https://x.com/i/status/${match[1]}${match[2] ? `/video/${match[2]}` : ''}`,
+      };
+    }
+    match = path.match(/^\/([A-Za-z0-9_]{1,25})\/status(?:es)?\/(\d{1,25})(?:\/video\/(\d{1,2}))?/i);
+    if (match) {
+      return {
+        user: match[1],
+        tweetId: match[2],
+        mediaIndex: match[3] ? Math.max(1, Number(match[3])) : 1,
+        canonicalUrl: `https://x.com/${match[1]}/status/${match[2]}${match[3] ? `/video/${match[3]}` : ''}`,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function normalizePlatformUrl(rawUrl) {
+  const cleaned = extractUrl(rawUrl);
+  const url = new URL(cleaned);
+  if (url.protocol === 'http:') url.protocol = 'https:';
+  const host = url.hostname.toLowerCase().replace(/^www\./, '');
+  if (TWITTER_MIRROR_RE.test(host) || host === 'mobile.twitter.com' || host === 'mobile.x.com') {
+    url.hostname = 'x.com';
+  }
+  return url;
 }
 
 function ytDlpPath() {
@@ -71,19 +129,37 @@ function ytDlpPath() {
   return 'yt-dlp';
 }
 
+function ffmpegBin() {
+  return process.env.FFMPEG_PATH || 'ffmpeg';
+}
+
+let ffmpegChecked = null;
+function hasFfmpeg() {
+  if (ffmpegChecked !== null) return ffmpegChecked;
+  try {
+    const res = spawnSync(/* turbopackIgnore: true */ ffmpegBin(), ['-version'], { stdio: 'ignore', timeout: 4000, windowsHide: true });
+    ffmpegChecked = res.status === 0;
+  } catch {
+    ffmpegChecked = false;
+  }
+  return ffmpegChecked;
+}
+
 function resolveCookiesFile(options = {}) {
   const candidates = [
     options.cookiesFile,
     process.env.YT_DLP_COOKIES,
     process.env.COOKIES_FILE,
     process.env.YOUTUBE_COOKIES,
+    process.env.TWITTER_COOKIES,
+    process.env.X_COOKIES,
     process.env.TIKTOK_COOKIES,
     process.env.INSTAGRAM_COOKIES,
   ];
   for (const c of candidates) {
     if (c && existsSync(/* turbopackIgnore: true */ c)) return c;
   }
-  // padrão no PC do bot: dados/cookies.txt (exportado do navegador)
+  // padrão no PC do bot: dados/cookies.txt (exportado do navegador ou login pelo painel)
   const home = process.env.HOME || process.env.USERPROFILE || '';
   const localCandidates = [
     join(process.cwd(), 'dados', 'cookies.txt'),
@@ -96,13 +172,27 @@ function resolveCookiesFile(options = {}) {
   return null;
 }
 
-function buildYtDlpArgs({ url, outTemplate, maxBytes, cookiesFile, playerClient = null, format = null, audioOnly = false }) {
+function buildYtDlpArgs({
+  url,
+  outTemplate,
+  maxBytes,
+  cookiesFile,
+  playerClient = null,
+  format = null,
+  audioOnly = false,
+  platformId = null,
+  playlistItem = null,
+}) {
+  const resolvedPlatform = platformId || detectPlatform(url)?.id || (String(url).startsWith('ytsearch') ? 'youtube' : null);
+  const isYoutube = resolvedPlatform === 'youtube';
+  const isTwitter = resolvedPlatform === 'twitter';
+  const canMerge = hasFfmpeg();
+
   const args = [
     // Ignora o yt-dlp.conf do PC: um "--cookies-from-browser chrome" lá quebra todo download.
     '--ignore-config',
-    // O YouTube exige um motor JavaScript; usa o próprio Node do bot.
-    '--js-runtimes', `node:${process.execPath}`,
-    '--no-playlist',
+    ...(isYoutube ? ['--js-runtimes', `node:${process.execPath}`] : []),
+    ...(playlistItem ? ['--playlist-items', String(playlistItem)] : ['--no-playlist']),
     '--no-warnings',
     '--no-progress',
     '--socket-timeout', '12',
@@ -121,37 +211,66 @@ function buildYtDlpArgs({ url, outTemplate, maxBytes, cookiesFile, playerClient 
     '--print', 'after_move:%(format_id)s',
     '--print', 'after_move:%(uploader)s',
   ];
+
   if (audioOnly) {
     args.push('-x', '--audio-format', 'mp3', '--audio-quality', '0');
-    args.push('--audio-format', 'mp3');
   } else {
-    // Melhor qualidade possível: sem teto de altura, prefere MP4/M4A (compatível com WhatsApp)
-    args.push('--merge-output-format', 'mp4');
-    args.push('--remux-video', 'mp4');
-    // Maior resolução primeiro; na mesma resolução prefere H.264/AAC, que o WhatsApp reproduz.
-    args.push('--format-sort', 'res,vcodec:h264,fps,acodec:aac');
-    args.push('-f', format || 'bv*+ba/b');
+    if (canMerge) {
+      args.push('--merge-output-format', 'mp4');
+      args.push('--remux-video', 'mp4');
+    }
+    if (isTwitter) {
+      // No X/Twitter, os formatos progressivos http-* (ex.: 1080p 10 Mbps) já vêm com vídeo+áudio e bitrate maior que HLS.
+      args.push('--format-sort', 'res,proto:https,tbr,vcodec:h264,acodec:aac');
+      args.push('-f', format || (canMerge ? 'b[ext=mp4]/b/bv*+ba' : 'b[ext=mp4]/b'));
+    } else {
+      // Maior resolução primeiro; na mesma resolução prefere H.264/AAC, que o WhatsApp reproduz.
+      args.push('--format-sort', 'res,vcodec:h264,fps,acodec:aac');
+      args.push('-f', format || (canMerge ? 'bv*+ba/b' : 'b[ext=mp4]/b'));
+    }
   }
+
   // cookies: yt-dlp ignora clientes android/ios quando há cookies — não forçar player_client nesse caso
   if (cookiesFile && existsSync(/* turbopackIgnore: true */ cookiesFile)) {
     args.push('--cookies', cookiesFile);
-  } else if (playerClient) {
+  } else if (isYoutube && playerClient) {
     args.push('--extractor-args', `youtube:player_client=${playerClient}`);
   }
-  // YouTube 2026: ajuda a resolver desafios JS (sem runtime, alguns formatos somem)
-  args.push('--remote-components', 'ejs:github');
+  if (isYoutube) {
+    // YouTube 2026: ajuda a resolver desafios JS (sem runtime, alguns formatos somem)
+    args.push('--remote-components', 'ejs:github');
+  }
   args.push(url);
   return args;
 }
 
-async function runYtDlpWithFallback({ url, outTemplate, maxBytes, cookiesFile, format = null, audioOnly = false, timeout = 90_000, dir }) {
-  const attempts = [
-    ...(cookiesFile ? [{ cookiesFile, playerClient: null }] : []),
-    ...[null, 'android', 'ios', 'tv'].map(playerClient => ({ cookiesFile: null, playerClient })),
-  ];
+async function runYtDlpWithFallback({
+  url,
+  outTemplate,
+  maxBytes,
+  cookiesFile,
+  format = null,
+  audioOnly = false,
+  timeout = 90_000,
+  dir,
+  platformId = null,
+  playlistItem = null,
+}) {
+  const resolvedPlatform = platformId || detectPlatform(url)?.id || (String(url).startsWith('ytsearch') ? 'youtube' : null);
+  const isYoutube = resolvedPlatform === 'youtube';
+  const attempts = isYoutube
+    ? [
+        ...(cookiesFile ? [{ cookiesFile, playerClient: null }] : []),
+        ...[null, 'android', 'ios', 'tv'].map(playerClient => ({ cookiesFile: null, playerClient })),
+      ]
+    : [
+        ...(cookiesFile ? [{ cookiesFile, playerClient: null }] : []),
+        { cookiesFile: null, playerClient: null },
+      ];
+
   let firstStderr = '';
   for (const attempt of attempts) {
-    let args = buildYtDlpArgs({ url, outTemplate, maxBytes, ...attempt, format, audioOnly });
+    let args = buildYtDlpArgs({ url, outTemplate, maxBytes, ...attempt, format, audioOnly, platformId: resolvedPlatform, playlistItem });
     // vídeo + áudio + arquivo mesclado ocupam mais que o final enquanto o ffmpeg junta
     let result = await runYtDlp(args, timeout, { directory: dir, maxBytes: maxBytes * 2.5 });
     if (result.code !== 0 && /no such option:? --(js-runtimes|remote-components)/i.test(result.stderr)) {
@@ -163,7 +282,7 @@ async function runYtDlpWithFallback({ url, outTemplate, maxBytes, cookiesFile, f
     if (code === 0) return { code, stderr, stdout, playerClient: attempt.playerClient };
     const output = stderr || stdout || '';
     firstStderr ||= output;
-    if (!/format is not available|no video formats|bot|sign in|login|cookies|403|forbidden|blocked|only images|javascript/i.test(output)) break;
+    if (!/format is not available|no video formats|bot|sign in|login|cookies|csrf|403|forbidden|blocked|only images|javascript/i.test(output)) break;
     for (const f of await readdir(dir).catch(() => [])) await rm(join(dir, f), { force: true, recursive: true }).catch(() => {});
   }
   throw new Error(friendlyYtError(firstStderr, detectPlatform(url)?.label || 'YouTube'));
@@ -224,35 +343,40 @@ function runYtDlp(args, timeout = 90_000, guard = null) {
 function friendlyYtError(stderr, platform) {
   const text = String(stderr || '');
   if (/cookie database|decrypt with DPAPI|app.bound/i.test(text)) {
-    return 'O navegador bloqueou a leitura dos cookies. Dono do bot: abra http://127.0.0.1:3001 → *Login YouTube* → *Entrar com YouTube*.';
+    return 'O navegador bloqueou a leitura dos cookies. Dono do bot: abra http://127.0.0.1:3001 → *Login YouTube / X* e entre por lá.';
   }
-  if (/sign in|login|cookies|not a bot|empty media|not granting access|private|age-restricted|login required/i.test(text)) {
+  if (/no video could be found|does not contain any video|only photos|no media/i.test(text)) {
+    return `Esse post do ${platform || 'site'} não tem vídeo (só texto ou foto). Envie um post que contenha vídeo ou GIF.`;
+  }
+  if (/sign in|login|cookies|not a bot|empty media|not granting access|private|protected|not authorized|age-restricted|nsfw|sensitive|login required/i.test(text)) {
     return (
       `O ${platform || 'site'} pediu login para esse vídeo.\n` +
       (!platform || platform === 'YouTube'
-        ? 'Dono do bot: abra http://127.0.0.1:3001 → *Login YouTube* → *Entrar com YouTube*.\n' +
+        ? 'Dono do bot: abra http://127.0.0.1:3001 → *Login YouTube / X* → *Entrar com YouTube*.\n' +
           'Se já conectou, a sessão pode ter expirado: entre novamente.'
-        : `Dono do bot: cole o cookies.txt do ${platform} em http://127.0.0.1:3001 → *Login YouTube*.`)
+        : platform === 'X/Twitter'
+          ? 'Dono do bot: abra http://127.0.0.1:3001 → *Login YouTube / X* → *Entrar com X (Twitter)* para posts protegidos ou +18.'
+          : `Dono do bot: cole o cookies.txt do ${platform} em http://127.0.0.1:3001 → *Login YouTube / X*.`)
     );
   }
   if (/requested format is not available|no video formats|format is not available|only images are available/i.test(text)) {
     return (
       `Não achei formato de vídeo disponível nesse link do ${platform || 'site'}.\n` +
-      'Isso costuma ser bloqueio do YouTube (IP/bot) ou vídeo com login/+18.\n' +
+      'Isso costuma ser bloqueio temporário (IP/bot) ou vídeo com login/+18.\n' +
       'Soluções:\n' +
       '1) Atualize o yt-dlp: `yt-dlp -U`\n' +
-      '2) Conecte seus cookies: exporte do navegador (extensão Get cookies.txt) e salve como `dados/cookies.txt` no PC do bot (ou defina YT_DLP_COOKIES no .env)\n' +
-      '3) Tente outro link público (Reels/TikTok/Shorts abertos).'
+      '2) Conecte a conta em http://127.0.0.1:3001 → *Login YouTube / X*\n' +
+      '3) Tente outro link público (Instagram, TikTok, YouTube ou X/Twitter).'
     );
   }
   if (/unsupported url|is not a valid url|unable to extract/i.test(text)) {
-    return 'Esse link não parece ser de Instagram, TikTok ou YouTube. Envie o link completo do Reels/TikTok/Shorts.';
+    return 'Esse link não parece ser de Instagram, TikTok, YouTube ou X (Twitter). Envie o link completo do post/vídeo.';
   }
   if (/http error 403|forbidden|blocked/i.test(text)) {
     return `O ${platform || 'site'} bloqueou o download agora. Aguarde um pouco e tente outro link público.`;
   }
   if (/file is larger than max-filesize|filesize/i.test(text)) {
-    return `Esse vídeo é grande demais mesmo na melhor qualidade (limite de segurança). Tente um vídeo mais curto ou use !musica para só o áudio.`;
+    return 'Esse vídeo é grande demais mesmo na melhor qualidade (limite de segurança). Tente um vídeo mais curto ou use !musica para só o áudio.';
   }
   if (/ffmpeg (is )?not (installed|found)/i.test(text)) {
     return 'Falta o FFmpeg no PC do bot. Windows: winget install Gyan.FFmpeg';
@@ -260,19 +384,258 @@ function friendlyYtError(stderr, platform) {
   const short = text.split('\n').filter(Boolean).slice(-3).join(' ').slice(0, 220);
   return short
     ? `Não consegui baixar esse vídeo do ${platform || 'site'}. ${short}`
-    : `Não consegui baixar esse vídeo do ${platform || 'site'}. Tente outro link público de Reels/TikTok/Shorts.`;
+    : `Não consegui baixar esse vídeo do ${platform || 'site'}. Tente outro link público de Instagram, TikTok, YouTube ou X (Twitter).`;
+}
+
+// ───────── Resolução segura de links curtos t.co e fallback FxTwitter para X/Twitter ─────────
+
+function parseDimensionsFromUrl(rawUrl) {
+  const match = String(rawUrl || '').match(/\/(\d{2,4})x(\d{2,4})\//);
+  if (!match) return { width: null, height: null };
+  return { width: Number(match[1]) || null, height: Number(match[2]) || null };
+}
+
+function requestHttpsValidated(url, address, { method = 'GET', maxBytes = MAX_PUBLIC_VIDEO, hostRe = null, accept = '*/*', timeout = 45_000, redirects = 0 } = {}) {
+  return new Promise((resolve, reject) => {
+    const options = {
+      protocol: 'https:',
+      hostname: url.hostname,
+      port: 443,
+      method,
+      path: url.pathname + url.search,
+      agent: false,
+      servername: isIP(url.hostname) ? undefined : url.hostname,
+      lookup: (_host, opts, callback) => {
+        if (opts && typeof opts === 'object' && opts.all) callback(null, [address]);
+        else callback(null, address.address, 4);
+      },
+      headers: { Accept: accept, 'Accept-Encoding': 'identity', 'User-Agent': 'Bmax-2.0-WhatsAppBot/3.2', Connection: 'close' },
+    };
+    const req = https.request(options, res => {
+      const status = res.statusCode || 0;
+      if ([301, 302, 303, 307, 308].includes(status)) {
+        const location = res.headers.location;
+        res.resume();
+        if (!location || redirects >= 4) {
+          reject(new Error('O servidor redirecionou muitas vezes.'));
+          return;
+        }
+        let next;
+        try { next = safeDownloadUrl(new URL(location, url).toString()); } catch (e) { reject(e); return; }
+        if (hostRe && !hostRe.test(next.hostname.toLowerCase())) {
+          reject(new Error('O redirecionamento saiu do servidor oficial de vídeo.'));
+          return;
+        }
+        resolve(publicLookup(next.hostname).then(nextAddr =>
+          requestHttpsValidated(next, nextAddr, { method, maxBytes, hostRe, accept, timeout, redirects: redirects + 1 })
+        ));
+        return;
+      }
+      if (method === 'HEAD') {
+        res.resume();
+        resolve({ status, headers: res.headers, finalUrl: url.toString(), buffer: Buffer.alloc(0) });
+        return;
+      }
+      if (status !== 200) {
+        res.resume();
+        reject(new Error(`HTTP ${status}`));
+        return;
+      }
+      const length = Number(res.headers['content-length'] || 0);
+      if (length > maxBytes) {
+        res.resume();
+        reject(new Error('O vídeo ultrapassa o limite de tamanho permitido.'));
+        return;
+      }
+      const chunks = [];
+      let total = 0;
+      res.on('data', chunk => {
+        total += chunk.length;
+        if (total > maxBytes) {
+          req.destroy(new Error('O vídeo ultrapassa o limite de tamanho permitido.'));
+          return;
+        }
+        chunks.push(chunk);
+      });
+      res.once('error', reject);
+      res.once('end', () => resolve({ status, headers: res.headers, finalUrl: url.toString(), buffer: Buffer.concat(chunks, total) }));
+    });
+    req.setTimeout(timeout, () => req.destroy(new Error('O servidor do vídeo demorou demais para responder.')));
+    req.once('error', reject);
+    req.end();
+  });
+}
+
+async function resolveShortLink(rawUrl) {
+  let current = safeDownloadUrl(rawUrl);
+  for (let hop = 0; hop < 4; hop++) {
+    const addr = await publicLookup(current.hostname);
+    const res = await new Promise((resolve, reject) => {
+      const req = https.request({
+        protocol: 'https:', hostname: current.hostname, port: 443, method: 'HEAD',
+        path: current.pathname + current.search, agent: false,
+        servername: isIP(current.hostname) ? undefined : current.hostname,
+        lookup: (_h, opts, cb) => (opts?.all ? cb(null, [addr]) : cb(null, addr.address, 4)),
+        headers: { 'User-Agent': 'Bmax-2.0-WhatsAppBot/3.2', Connection: 'close' },
+      }, r => { r.resume(); resolve({ status: r.statusCode || 0, location: r.headers.location || null }); });
+      req.setTimeout(6000, () => req.destroy(new Error('timeout')));
+      req.once('error', reject);
+      req.end();
+    }).catch(() => null);
+    if (!res || ![301, 302, 303, 307, 308].includes(res.status) || !res.location) break;
+    current = safeDownloadUrl(new URL(res.location, current).toString());
+    if (!/(^|\.)t\.co$/i.test(current.hostname)) break;
+  }
+  return current.toString();
+}
+
+/**
+ * Consulta a API pública do FxTwitter (api.fxtwitter.com) para posts do X/Twitter.
+ * Devolve metadados + lista de variantes MP4 válidas em *.twimg.com ordenadas da maior qualidade para a menor.
+ */
+export async function resolveTwitterViaFxApi(rawUrl) {
+  const parsed = parseTwitterStatusUrl(rawUrl);
+  if (!parsed) return null;
+  const apiUrl = `https://api.fxtwitter.com/${encodeURIComponent(parsed.user)}/status/${parsed.tweetId}`;
+  const res = await fetch(apiUrl, {
+    headers: { Accept: 'application/json', 'User-Agent': 'Bmax-2.0-WhatsAppBot/3.2' },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (res.status === 404) throw new Error('Esse post do X (Twitter) não foi encontrado ou foi apagado.');
+  if (res.status === 401 || res.status === 403) throw new Error('Esse post do X (Twitter) é privado ou exige login.');
+  if (!res.ok) throw new Error(`FxTwitter retornou HTTP ${res.status}.`);
+  const json = await res.json();
+  const tweet = json?.tweet || json?.status;
+  if (!tweet) throw new Error('Não consegui ler os dados desse post do X (Twitter).');
+
+  const extractVideos = node => {
+    const media = node?.media;
+    if (!media) return [];
+    if (Array.isArray(media.videos) && media.videos.length) return media.videos;
+    if (Array.isArray(media.all)) return media.all.filter(m => m && (m.type === 'video' || m.type === 'gif'));
+    return [];
+  };
+
+  let videos = extractVideos(tweet);
+  let ownerTweet = tweet;
+  if (!videos.length && tweet.quote) {
+    videos = extractVideos(tweet.quote);
+    if (videos.length) ownerTweet = tweet.quote;
+  }
+  if (!videos.length) {
+    throw new Error('Esse post do X (Twitter) não tem vídeo (só texto ou imagem).');
+  }
+
+  const chosen = videos[Math.min(videos.length - 1, Math.max(0, parsed.mediaIndex - 1))];
+  const seen = new Set();
+  const candidates = [];
+
+  const pushCandidate = (urlStr, bitrate = 0, w = null, h = null) => {
+    if (!urlStr || typeof urlStr !== 'string' || seen.has(urlStr)) return;
+    let u;
+    try { u = safeDownloadUrl(urlStr); } catch { return; }
+    if (!TWIMG_VIDEO_RE.test(u.hostname.toLowerCase())) return;
+    if (!/\.mp4(?:$|\?)/i.test(u.pathname + u.search) && !/\/vid\//i.test(u.pathname)) return;
+    seen.add(urlStr);
+    const dim = parseDimensionsFromUrl(urlStr);
+    const width = Number(w) || dim.width || Number(chosen.width) || null;
+    const height = Number(h) || dim.height || Number(chosen.height) || null;
+    candidates.push({ url: u, bitrate: Number(bitrate) || 0, width, height });
+  };
+
+  if (Array.isArray(chosen.formats)) {
+    for (const f of chosen.formats) {
+      if (!f || typeof f !== 'object') continue;
+      const isMp4 = String(f.container || '').toLowerCase() === 'mp4' || /\.mp4(?:$|\?)/i.test(String(f.url || ''));
+      if (isMp4) pushCandidate(f.url, f.bitrate, f.width, f.height);
+    }
+  }
+  pushCandidate(chosen.url, 1, chosen.width, chosen.height);
+  if (!candidates.length) {
+    throw new Error('Não encontrei um MP4 direto nesse post do X (Twitter).');
+  }
+
+  candidates.sort((a, b) => (b.bitrate - a.bitrate) || ((b.height || 0) - (a.height || 0)));
+
+  const author = ownerTweet?.author?.screen_name ? `@${ownerTweet.author.screen_name}` : (ownerTweet?.author?.name || '');
+  const textSnippet = String(ownerTweet?.text || '').replace(/https?:\/\/t\.co\/\S+/gi, '').replace(/\s+/g, ' ').trim();
+  const title = [author, textSnippet].filter(Boolean).join(' — ').slice(0, 80) || 'Vídeo do X';
+
+  return {
+    title,
+    author: ownerTweet?.author?.name || author || 'X/Twitter',
+    isGif: chosen.type === 'gif',
+    canonicalUrl: parsed.canonicalUrl,
+    candidates,
+  };
+}
+
+async function downloadTwitterViaFxApi(rawUrl, maxBytes) {
+  const info = await resolveTwitterViaFxApi(rawUrl);
+  if (!info) throw new Error('Link do X (Twitter) inválido.');
+
+  let lastError = null;
+  for (const cand of info.candidates) {
+    try {
+      const addr = await publicLookup(cand.url.hostname);
+      const head = await requestHttpsValidated(cand.url, addr, {
+        method: 'HEAD', maxBytes, hostRe: TWIMG_VIDEO_RE, timeout: 10_000,
+      }).catch(() => null);
+      const declared = Number(head?.headers?.['content-length'] || 0);
+      if (declared > maxBytes) continue;
+
+      const res = await requestHttpsValidated(cand.url, addr, {
+        method: 'GET', maxBytes, hostRe: TWIMG_VIDEO_RE, accept: 'video/mp4,*/*', timeout: 90_000,
+      });
+      const buf = res.buffer;
+      if (buf.length < 256 || buf.toString('ascii', 4, 8) !== 'ftyp') {
+        lastError = new Error('O arquivo baixado do X não é um MP4 válido.');
+        continue;
+      }
+      const height = cand.height || null;
+      const quality = height ? `${height}p${info.isGif ? ' · GIF' : ''}` : (info.isGif ? 'GIF' : 'melhor qualidade');
+      return {
+        buffer: buf,
+        size: buf.length,
+        platform: 'X/Twitter',
+        platformId: 'twitter',
+        title: info.title,
+        url: info.canonicalUrl,
+        ext: 'mp4',
+        quality,
+        height,
+        fps: null,
+        vcodec: 'h264',
+        acodec: info.isGif ? 'none' : 'aac',
+        formatId: cand.bitrate ? `mp4-${Math.round(cand.bitrate / 1000)}k` : 'fxtwitter',
+      };
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError || new Error(`Não consegui baixar uma versão desse vídeo do X dentro de ${Math.round(maxBytes / (1024 * 1024))} MB.`);
 }
 
 export async function downloadPlatformVideo(rawUrl, options = {}) {
-  const platform = detectPlatform(rawUrl);
+  let targetRaw = extractUrl(rawUrl);
+  let platform = detectPlatform(targetRaw);
   if (!platform) {
     throw new Error(
-      'Envie um link de *Instagram Reels*, *TikTok* ou *YouTube/Shorts*.\n' +
-      `Exemplo: ${options.prefix || '!'}b https://www.instagram.com/reel/...`
+      'Envie um link de *Instagram Reels*, *TikTok*, *YouTube/Shorts* ou *X (Twitter)*.\n' +
+      `Exemplo: ${options.prefix || '!'}b https://x.com/usuario/status/...`
     );
   }
 
-  const url = new URL(String(rawUrl).trim());
+  // Expande links curtos t.co antes de normalizar
+  if (platform.id === 'twitter' && /(^|\.)t\.co$/i.test(new URL(targetRaw).hostname)) {
+    const resolved = await resolveShortLink(targetRaw).catch(() => targetRaw);
+    if (resolved) {
+      targetRaw = resolved;
+      platform = detectPlatform(targetRaw) || platform;
+    }
+  }
+
+  const url = normalizePlatformUrl(targetRaw);
   if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')) {
     throw new Error('Use um link HTTPS público da plataforma, sem credenciais ou porta alternativa.');
   }
@@ -280,12 +643,16 @@ export async function downloadPlatformVideo(rawUrl, options = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'bmax-dl-'));
   const outTemplate = join(dir, 'video.%(ext)s');
   const maxBytes = Math.min(MAX_VIDEO_BYTES, Math.max(1, Number(options.maxBytes) || MAX_VIDEO_BYTES));
+  const twitterMeta = platform.id === 'twitter' ? parseTwitterStatusUrl(url.toString()) : null;
 
   try {
     const cookiesFile = resolveCookiesFile(options);
 
     if (options.runImpl) {
-      const args = buildYtDlpArgs({ url: url.toString(), outTemplate, maxBytes, cookiesFile, playerClient: null });
+      const args = buildYtDlpArgs({
+        url: url.toString(), outTemplate, maxBytes, cookiesFile, playerClient: null,
+        platformId: platform.id, playlistItem: twitterMeta?.mediaIndex || null,
+      });
       const result = await options.runImpl(args, platform, dir, outTemplate);
       if (!result || !Buffer.isBuffer(result.buffer) || result.buffer.length > maxBytes || result.size > maxBytes) {
         throw new Error('O vídeo excedeu o limite de segurança.');
@@ -296,8 +663,21 @@ export async function downloadPlatformVideo(rawUrl, options = {}) {
     // Se a melhor versão não couber no limite, desce um degrau em vez de falhar.
     let stdout = '';
     let videoName = null;
-    // Escolhe antes de baixar a maior versão cujo tamanho anunciado cabe (deixa folga para o áudio).
+    let ytDlpError = null;
+    const canMerge = hasFfmpeg();
     const fits = `[filesize<?${Math.floor(maxBytes * 0.85)}][filesize_approx<?${Math.floor(maxBytes * 0.85)}]`;
+    const formatForHeight = height => {
+      const h = height ? `[height<=${height}]` : '';
+      if (platform.id === 'twitter') {
+        return canMerge
+          ? `b[ext=mp4]${h}${fits}/b${h}${fits}/bv*${h}${fits}+ba/b${h}`
+          : `b[ext=mp4]${h}${fits}/b${h}${fits}`;
+      }
+      return canMerge
+        ? `bv*${h}${fits}+ba/b${h}${fits}`
+        : `b[ext=mp4]${h}${fits}/b${h}${fits}`;
+    };
+
     for (const height of [null, 1080, 720, 480, 360]) {
       for (const f of await readdir(dir)) await rm(join(dir, f), { force: true, recursive: true });
       try {
@@ -306,20 +686,35 @@ export async function downloadPlatformVideo(rawUrl, options = {}) {
           outTemplate,
           maxBytes,
           cookiesFile,
-          format: height ? `bv*[height<=${height}]${fits}+ba/b[height<=${height}]${fits}` : `bv*${fits}+ba/b${fits}`,
+          platformId: platform.id,
+          playlistItem: twitterMeta?.mediaIndex || null,
+          format: formatForHeight(height),
           timeout: options.timeout || 180_000,
           dir,
         }));
       } catch (error) {
+        ytDlpError = error;
         if (/excedeu o limite|grande demais|demorou demais|formato de vídeo/i.test(error.message)) continue;
-        throw error;
+        break;
       }
       // acima de --max-filesize o yt-dlp sai sem erro e sem o arquivo final
       videoName = (await readdir(dir)).find(f => /^video\.(mp4|mkv|webm|mov|m4v)$/i.test(f));
       if (videoName && (await stat(join(dir, videoName))).size <= maxBytes) break;
       videoName = null;
     }
+
     if (!videoName) {
+      // Fallback específico do X/Twitter: API pública FxTwitter (funciona mesmo sem yt-dlp/ffmpeg e em posts sensíveis/multi-vídeo).
+      if (platform.id === 'twitter' && twitterMeta) {
+        try {
+          return await downloadTwitterViaFxApi(twitterMeta.canonicalUrl, maxBytes);
+        } catch (fxError) {
+          const fxDown = /FxTwitter retornou HTTP|fetch failed|timeout|aborted/i.test(String(fxError?.message || ''));
+          if (fxDown && ytDlpError) throw ytDlpError;
+          throw fxError;
+        }
+      }
+      if (ytDlpError) throw ytDlpError;
       throw new Error(`Não consegui uma versão desse vídeo com até ${Math.round(maxBytes / (1024 * 1024))} MB. Tente um vídeo mais curto ou use !musica.`);
     }
 
@@ -329,17 +724,21 @@ export async function downloadPlatformVideo(rawUrl, options = {}) {
       throw new Error('O vídeo baixado ficou vazio. Tente outro link público.');
     }
     if (info.size > maxBytes) {
-      throw new Error(`O vídeo tem ${(info.size / (1024 * 1024)).toFixed(1)} MB. Limite: ${Math.round(maxBytes / (1024 * 1024))} MB. Tente um Reels/Shorts mais curto.`);
+      throw new Error(`O vídeo tem ${(info.size / (1024 * 1024)).toFixed(1)} MB. Limite: ${Math.round(maxBytes / (1024 * 1024))} MB. Tente um vídeo mais curto.`);
     }
 
     const buffer = await readFile(filePath);
     const lines = String(stdout || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-    const title = (lines[0] || '').replace(/[\r\n\u0000-\u001f]/g, ' ').slice(0, 80);
+    const cleanField = (v, max = 40) => {
+      const s = String(v || '').replace(/[\r\n\u0000-\u001f]/g, ' ').trim();
+      return !s || s === 'NA' || s === 'none' || s === 'unknown' ? null : s.slice(0, max);
+    };
+    const title = cleanField(lines[0], 80) || '';
     const height = Number(lines[1] || 0) || null;
     const fps = Number(lines[2] || 0) || null;
-    const vcodec = (lines[3] || '').replace(/[\r\n\u0000-\u001f]/g, ' ').slice(0, 30) || null;
-    const acodec = (lines[4] || '').replace(/[\r\n\u0000-\u001f]/g, ' ').slice(0, 30) || null;
-    const formatId = (lines[5] || '').replace(/[\r\n\u0000-\u001f]/g, ' ').slice(0, 40) || null;
+    const vcodec = cleanField(lines[3], 30);
+    const acodec = cleanField(lines[4], 30);
+    const formatId = cleanField(lines[5], 40);
     const qualityLabel = height ? `${height}p${fps ? ` · ${fps}fps` : ''}` : 'melhor qualidade';
 
     return {
@@ -403,7 +802,7 @@ function requestMp4(url, address, redirects) {
         if (opts && typeof opts === 'object' && opts.all) callback(null, [address]);
         else callback(null, address.address, 4);
       },
-      headers: { Accept: 'video/mp4', 'Accept-Encoding': 'identity', 'User-Agent': 'Bmax-2.0-WhatsAppBot/2.0', Connection: 'close' },
+      headers: { Accept: 'video/mp4', 'Accept-Encoding': 'identity', 'User-Agent': 'Bmax-2.0-WhatsAppBot/3.2', Connection: 'close' },
     };
     const req = https.request(options, res => {
       const status = res.statusCode || 0;
@@ -427,7 +826,7 @@ function requestMp4(url, address, redirects) {
       const mime = String(res.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
       if (mime !== 'video/mp4' && mime !== 'application/mp4') {
         res.resume();
-        reject(new Error('Este endereço não é um arquivo MP4 direto. Para Instagram/TikTok/YouTube use !b com o link do Reels/TikTok/Shorts.'));
+        reject(new Error('Este endereço não é um arquivo MP4 direto. Para Instagram, TikTok, YouTube ou X (Twitter) use !b com o link do post.'));
         return;
       }
       const length = Number(res.headers['content-length'] || 0);
@@ -469,28 +868,37 @@ function requestMp4(url, address, redirects) {
 export async function downloadDirectMp4(input) {
   const url = safeDownloadUrl(input);
   if (!/\.mp4$/i.test(url.pathname)) {
-    throw new Error('Use um link direto terminado em .mp4, ou um link de Instagram/TikTok/YouTube com o comando de download.');
+    throw new Error('Use um link direto terminado em .mp4, ou um link de Instagram, TikTok, YouTube ou X (Twitter) com o comando de download.');
   }
   const address = await publicLookup(url.hostname);
   return requestMp4(url, address, 0);
 }
 
 export async function downloadAudio(rawUrl, options = {}) {
-  const platform = detectPlatform(rawUrl);
-  const urlText = String(rawUrl || '').trim().split(/\s/)[0];
-  if (!urlText) {
+  const extracted = extractUrl(rawUrl);
+  let platform = detectPlatform(extracted);
+  if (!extracted) {
     throw new Error(`Use ${options.prefix || '!'}musica <link ou nome> para baixar o áudio em MP3.`);
   }
 
   // Se não for URL de plataforma, tenta busca por nome no YouTube (ytsearch1)
-  let target = urlText;
+  let target = extracted;
   let isSearch = false;
+  let twitterMeta = null;
   try {
-    const u = new URL(urlText);
-    if (u.protocol !== 'https:' || u.username || u.password) throw new Error('bad');
+    let u = new URL(extracted);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('bad');
+    if (u.username || u.password) throw new Error('bad');
+    if (platform?.id === 'twitter' && /(^|\.)t\.co$/i.test(u.hostname)) {
+      const resolved = await resolveShortLink(extracted).catch(() => extracted);
+      u = new URL(resolved);
+      platform = detectPlatform(resolved) || platform;
+    }
+    if (platform) u = normalizePlatformUrl(u.toString());
+    if (u.protocol !== 'https:') throw new Error('bad');
     target = u.toString();
+    if (platform?.id === 'twitter') twitterMeta = parseTwitterStatusUrl(target);
   } catch {
-    // busca por texto
     isSearch = true;
     target = `ytsearch1:${String(rawUrl || '').trim().slice(0, 120)}`;
   }
@@ -501,15 +909,43 @@ export async function downloadAudio(rawUrl, options = {}) {
 
   try {
     const cookiesFile = resolveCookiesFile(options);
-    const { stderr, stdout } = await runYtDlpWithFallback({
-      url: target,
-      outTemplate,
-      maxBytes,
-      cookiesFile,
-      audioOnly: true,
-      timeout: options.timeout || 120_000,
-      dir,
-    });
+    let stdout = '';
+    let fxTitle = '';
+    let fxAuthor = '';
+
+    try {
+      ({ stdout } = await runYtDlpWithFallback({
+        url: target,
+        outTemplate,
+        maxBytes,
+        cookiesFile,
+        platformId: platform?.id || (isSearch ? 'youtube' : null),
+        playlistItem: twitterMeta?.mediaIndex || null,
+        audioOnly: true,
+        timeout: options.timeout || 120_000,
+        dir,
+      }));
+    } catch (ytErr) {
+      if (platform?.id === 'twitter' && twitterMeta) {
+        const fx = await resolveTwitterViaFxApi(twitterMeta.canonicalUrl);
+        const directUrl = fx?.candidates?.[0]?.url?.toString();
+        if (!directUrl) throw ytErr;
+        fxTitle = fx.title;
+        fxAuthor = fx.author;
+        ({ stdout } = await runYtDlpWithFallback({
+          url: directUrl,
+          outTemplate,
+          maxBytes,
+          cookiesFile: null,
+          platformId: 'direct',
+          audioOnly: true,
+          timeout: options.timeout || 120_000,
+          dir,
+        }));
+      } else {
+        throw ytErr;
+      }
+    }
 
     const files = await readdir(dir);
     const audioName = files.find(f => /\.(mp3|m4a|ogg|opus|wav)$/i.test(f));
@@ -524,8 +960,8 @@ export async function downloadAudio(rawUrl, options = {}) {
     }
     const buffer = await readFile(filePath);
     const lines = String(stdout || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-    const title = (lines[0] || '').replace(/[\u0000-\u001f]/g, ' ').slice(0, 90);
-    const uploader = (lines[6] || '').replace(/[\u0000-\u001f]/g, ' ').slice(0, 60);
+    const title = fxTitle || (lines[0] || '').replace(/[\u0000-\u001f]/g, ' ').slice(0, 90);
+    const uploader = fxAuthor || (lines[6] || '').replace(/[\u0000-\u001f]/g, ' ').slice(0, 60);
     const artist = uploader === 'NA' ? '' : uploader;
 
     return {
@@ -535,7 +971,7 @@ export async function downloadAudio(rawUrl, options = {}) {
       platformId: platform?.id || (isSearch ? 'youtube' : 'direct'),
       title: title || 'Áudio',
       artist: artist && artist !== title ? artist : '',
-      url: urlText,
+      url: extracted,
       ext: audioName.split('.').pop() || 'mp3',
       mimetype: audioName.endsWith('.m4a') ? 'audio/mp4' : audioName.endsWith('.ogg') || audioName.endsWith('.opus') ? 'audio/ogg; codecs=opus' : 'audio/mpeg',
     };
@@ -545,11 +981,12 @@ export async function downloadAudio(rawUrl, options = {}) {
 }
 
 export async function downloadVideo(rawUrl, options = {}) {
-  const text = String(rawUrl || '').trim().split(/\\s/)[0];
+  const text = extractUrl(rawUrl);
   if (!text) {
     throw new Error(
       `Envie o link do vídeo.\n` +
-      `Ex.: ${options.prefix || '!'}b https://www.instagram.com/reel/...\n` +
+      `Ex.: ${options.prefix || '!'}b https://x.com/usuario/status/...\n` +
+      `${options.prefix || '!'}b https://www.instagram.com/reel/...\n` +
       `${options.prefix || '!'}b https://www.tiktok.com/@user/video/...\n` +
       `${options.prefix || '!'}b https://youtube.com/shorts/...`
     );
@@ -563,7 +1000,7 @@ export async function downloadVideo(rawUrl, options = {}) {
     if (detectPlatform(text)) throw error;
     throw new Error(
       String(error?.message || error) +
-      `\n\nPara Instagram, TikTok ou YouTube, envie o link do Reels/TikTok/Shorts com ${options.prefix || '!'}b`
+      `\n\nPara Instagram, TikTok, YouTube ou X (Twitter), envie o link do vídeo com ${options.prefix || '!'}b`
     );
   }
 }

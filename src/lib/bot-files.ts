@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 
-export const BOT_VERSION = "3.2.1";
+export const BOT_VERSION = "3.2.2";
 export const BOT_PACKAGE_DIR = resolve(process.cwd(), "bot-package");
 
 const UPDATABLE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.(mjs|js|css|html|json|md)$/;
@@ -24,6 +24,7 @@ export const NEW_IN_V3 = new Set([
   "novidades.json",
   "startup.mjs",
   "extras.mjs",
+  "youtube-login.mjs",
   "panel-v3.css",
   "panel-v3.js",
 ]);
@@ -31,6 +32,8 @@ export const NEW_IN_V3 = new Set([
 export const MODIFIED_IN_V3 = new Set([
   "package.json",
   "defaults.mjs",
+  "download.mjs",
+  "ai.mjs",
   "media.mjs",
   "updater.mjs",
   "greeter.mjs",
@@ -41,11 +44,13 @@ export const MODIFIED_IN_V3 = new Set([
   "README.md",
 ]);
 
-// Arquivos tocados na v3.1.0 (evolução sobre a v3.0.0, ainda à frente do GitHub 2.8.1)
 export const TOUCHED_IN_V31 = new Set([
   "package.json",
   "novidades.json",
   "defaults.mjs",
+  "download.mjs",
+  "ai.mjs",
+  "youtube-login.mjs",
   "menu.mjs",
   "extras.mjs",
   "startup.mjs",
@@ -54,6 +59,7 @@ export const TOUCHED_IN_V31 = new Set([
   "updater.mjs",
   "greeter.mjs",
   "media.mjs",
+  "panel.html",
   "panel-v3.css",
   "panel-v3.js",
   "README.md",

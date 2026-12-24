@@ -168,7 +168,7 @@ const SEED_COMMANDS = [
   { name: "fsw", module: "multimedia", emoji: "🔎", description: "Figurinha com som de meme buscado por texto ou link do Myinstants.", usage: "!fsw risada", response: "Busca o som mais parecido e gera a figurinha.", aliases: "", cooldownSec: 8, usageCount: 96 },
   { name: "fst", module: "multimedia", emoji: "🎙️", description: "Figurinha com voz humanizada gerada a partir do texto escrito.", usage: "!fst Bom dia galera!", response: "Gera figurinha com som falado.", aliases: "", cooldownSec: 8, usageCount: 83 },
   { name: "a", module: "multimedia", emoji: "🎞️", description: "Transforma vídeo MP4 curto (até 10s) em figurinha animada 512×512 + áudio.", usage: "!a (com vídeo)", response: "Envie ou responda a um MP4 curto com !a.", aliases: "animar", cooldownSec: 8, usageCount: 74 },
-  { name: "b", module: "download", emoji: "📥", description: "Baixa vídeos de Instagram Reels, TikTok e YouTube Shorts (yt-dlp).", usage: "!b <link>", response: "Use !b seguido do link do vídeo.", aliases: "baixar", cooldownSec: 20, usageCount: 119 },
+  { name: "b", module: "download", emoji: "📥", description: "Baixa vídeos na melhor qualidade de X (Twitter), Instagram, TikTok e YouTube (ou .mp4).", usage: "!b <link>", response: "Use !b seguido do link do X (Twitter), Reels, TikTok ou YouTube/Shorts.", aliases: "baixar", cooldownSec: 20, usageCount: 119 },
   { name: "p", module: "search", emoji: "🔎", description: "Pesquisa na web e notícias com resumo da IA, fotos livres e vídeos.", usage: "!p sua dúvida", response: "Use !p seguido da pesquisa.", aliases: "pesquisar", cooldownSec: 6, usageCount: 68 },
   { name: "ia", module: "ai", emoji: "🤖", description: "IA que aprende com o grupo (Groq, Gemini, OpenRouter, Mistral, NVIDIA NIM).", usage: "!ia pergunta", response: "Use !ia seguido da pergunta.", aliases: "", cooldownSec: 5, usageCount: 165 },
   { name: "rank", module: "games", emoji: "🏆", description: "Mostra o ranking de pontos do grupo (!rank geral para todos).", usage: "!rank [geral]", response: "Exibe o ranking de pontos.", aliases: "", cooldownSec: 3, usageCount: 102 },
@@ -237,7 +237,7 @@ export async function runSeed(): Promise<void> {
       author: "Andrey",
       prefix: "!",
       timezone: "America/Sao_Paulo",
-      currentVersion: "3.2.1",
+      currentVersion: "3.2.2",
       repoVersion: "2.8.1",
       repoSlug: "andreiby1245-del/attbot",
       repoBranch: "main",
@@ -359,8 +359,10 @@ export async function runSeed(): Promise<void> {
   await db.update(botSettings).set({ currentVersion: "3.1.3" }).where(eqFn(botSettings.currentVersion, "3.1.1"));
   await db.update(botSettings).set({ currentVersion: "3.1.4" }).where(eqFn(botSettings.currentVersion, "3.1.2"));
   await db.update(botSettings).set({ currentVersion: "3.1.5" }).where(eqFn(botSettings.currentVersion, "3.1.3"));
-  await db.update(botSettings).set({ currentVersion: "3.2.1" }).where(eqFn(botSettings.currentVersion, "3.1.4"));
-  await db.update(botSettings).set({ currentVersion: "3.2.1" }).where(eqFn(botSettings.currentVersion, "3.1.5"));
+  for (const prev of ["3.1.4", "3.1.5", "3.1.6", "3.1.7", "3.2.0", "3.2.1"]) {
+    await db.update(botSettings).set({ currentVersion: "3.2.2" }).where(eqFn(botSettings.currentVersion, prev));
+  }
+  await db.update(botCommands).set({ description: "Baixa vídeos na melhor qualidade de X (Twitter), Instagram, TikTok e YouTube (ou .mp4)." }).where(eqFn(botCommands.name, "b"));
   // aposentar comandos removidos
   for (const n of ["novidades","status","atualizar"]) {
     await db.update(botCommands).set({ enabled: false, isNew: false }).where(eqFn(botCommands.name, n));

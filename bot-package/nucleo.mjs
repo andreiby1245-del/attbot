@@ -100,9 +100,11 @@ if (process.argv.includes('--console')) {
     const path = join(dataDir, 'cookies.txt');
     const rows = cookieLines(await readFile(path, 'utf8').catch(() => '')).map(l => l.split('\t'));
     const domains = [...new Set(rows.map(r => r[0].replace(/^#HttpOnly_/, '').replace(/^\./, '')))];
+    const twitterNames = new Set(rows.filter(r => /(^|\.)(x\.com|twitter\.com)$/i.test(r[0].replace(/^#HttpOnly_/, '').replace(/^\./, ''))).map(r => r[5]));
     return {
       connected: rows.length > 0,
       youtube: rows.some(r => /youtube\.com$/i.test(r[0]) && r[5] === 'LOGIN_INFO'),
+      twitter: twitterNames.has('auth_token') && twitterNames.has('ct0'),
       count: rows.length,
       domains: domains.slice(0, 8),
       path: 'dados/cookies.txt',
@@ -508,10 +510,10 @@ if (process.argv.includes('--console')) {
       if (req.method === 'POST' && url.pathname === '/cookies') {
         if (!isLocalOrigin()) { sendJson(403, { error: 'Origem não permitida.' }); return; }
         const body = await readJsonBody();
-        if (body.action === 'login') await youtubeLogin.start();
+        if (body.action === 'login') await youtubeLogin.start(body.site || 'youtube');
         else if (body.action === 'cancel') youtubeLogin.cancel();
         else if (body.action === 'clear') {
-          await youtubeLogin.disconnect();
+          await youtubeLogin.disconnect(body.site || 'all');
           pushLog({ level: 'WARN', text: 'Conta de download desconectada.' });
         } else if (body.action === 'save') {
           const lines = cookieLines(body.cookies);

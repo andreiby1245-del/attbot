@@ -1761,25 +1761,29 @@ export function createWhatsAppController({
         }
 
         if (featureName === 'b') {
-          if (!parsed.args) {
+          const quotedMsg = extractMessageContent(rawMsg?.message)?.extendedTextMessage?.contextInfo?.quotedMessage;
+          const quotedText = quotedMsg?.conversation || quotedMsg?.extendedTextMessage?.text || quotedMsg?.imageMessage?.caption || quotedMsg?.videoMessage?.caption || '';
+          const rawLinkSource = parsed.args?.trim() || quotedText.trim();
+          const link = extractUrl(rawLinkSource);
+          if (!link) {
             const hasCookies = Boolean(resolveCookiesFile({ cookiesFile: config.settings.cookiesFile || process.env.YT_DLP_COOKIES }));
             await sendSafe(activeSock, jid, {
               text:
                 `📥 *Download de vídeo (melhor qualidade)*\n\n` +
-                `Envie o link de *Instagram Reels*, *TikTok* ou *YouTube/Shorts*:\n` +
+                `Envie ou responda a um link de *X (Twitter)*, *Instagram Reels*, *TikTok* ou *YouTube/Shorts*:\n` +
+                `${config.settings.prefix}b https://x.com/usuario/status/...\n` +
                 `${config.settings.prefix}b https://www.instagram.com/reel/...\n` +
                 `${config.settings.prefix}b https://www.tiktok.com/@user/video/...\n` +
                 `${config.settings.prefix}b https://youtube.com/shorts/...\n\n` +
                 `Sempre na melhor qualidade disponível. Vídeos grandes (>16 MB) vão como documento para não perder qualidade.\n` +
                 `Também aceita link direto terminado em .mp4\n\n` +
                 (hasCookies
-                  ? `✅ Cookies conectados (login/+18 liberado).`
-                  : `⚠️ Sem cookies: vídeos com login/+18 podem falhar. O dono conecta em http://127.0.0.1:3001 → *Login YouTube*.`),
+                  ? `✅ Conta conectada (login/+18 liberado).`
+                  : `💡 Vídeos públicos do X já funcionam sem login. Para vídeos com login/+18, o dono conecta em http://127.0.0.1:3001 → *Login YouTube / X*.`),
             }, rawMsg);
             return;
           }
           if (!(await gate('download'))) return;
-          const link = parsed.args.split(/\s/)[0];
           const platform = detectPlatform(link);
           await sendSafe(activeSock, jid, {
             text: platform

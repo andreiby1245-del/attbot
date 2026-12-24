@@ -170,8 +170,8 @@
       "name": "b",
       "module": "download",
       "enabled": true,
-      "response": "Use {{prefixo}}b com o link do Reels/TikTok/Shorts. Requer yt-dlp instalado no PC.",
-      "description": "Baixa vídeos de Instagram Reels, TikTok e YouTube/Shorts (ou link .mp4)."
+      "response": "Use {{prefixo}}b com o link do X (Twitter), Reels, TikTok ou YouTube/Shorts.",
+      "description": "Baixa vídeos na melhor qualidade de X (Twitter), Instagram, TikTok e YouTube (ou .mp4)."
     },
     {
       "id": "p",
