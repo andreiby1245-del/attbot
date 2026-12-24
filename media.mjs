@@ -3,13 +3,14 @@ import { createHash } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import https from 'node:https';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const STICKER_BYTES = 100 * 1024;
+// v3.2.4: orçamento de bytes maior = figurinha com mais qualidade (WhatsApp aceita tranquilamente)
+const STICKER_BYTES = 128 * 1024;
 const ANIMATED_BYTES = 500 * 1024;
 const SOUND_STICKER_BYTES = 850 * 1024;
 const MAX_INPUT_PIXELS = 20_000_000;
@@ -206,15 +207,16 @@ async function makeStickerImpl(source, text = '', meta = {}, options = {}) {
   }
   const overlay = captionSvg(text);
   const baseCanvas = await renderStandardImage512(source, options.fit, overlay);
-  const qualities = [72, 58, 46, 36, 28, 20, 14, 10];
+  // v3.2.4: começa em qualidade bem maior e usa effort 6 (comprime melhor na mesma qualidade)
+  const qualities = [86, 80, 74, 68, 60, 52, 44, 36, 28, 20, 14, 10];
   for (const quality of qualities) {
     const raw = await sharp(baseCanvas)
-      .webp({ quality, effort: 4, alphaQuality: 78, smartSubsample: true })
+      .webp({ quality, effort: 6, alphaQuality: 90, smartSubsample: true })
       .toBuffer();
     const out = await attachStickerMetadata(raw, { ...meta, width: STICKER_SIZE, height: STICKER_SIZE, emojis: ['🤖'] });
     if (out.length <= STICKER_BYTES) return out;
   }
-  throw new Error('A imagem ficou grande demais para uma figurinha do WhatsApp (100 KB). Tente uma foto mais simples ou retire o texto.');
+  throw new Error('A imagem ficou grande demais para uma figurinha do WhatsApp. Tente uma foto mais simples ou retire o texto.');
 }
 
 export async function makeTextSticker(text, meta = {}) {
@@ -433,10 +435,11 @@ export async function encodeOggOpusForSoundSticker(mediaBuffer, options = {}) {
       throw error;
     }
 
+    // v3.2.4: 32k → 48k para a voz/música da figurinha com som ficar mais nítida
     await run(ffmpegPath(), [
       '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
       '-i', step1,
-      '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '32k', '-map_metadata', '-1',
+      '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '48k', '-map_metadata', '-1',
       step2,
     ], 14_000);
 
@@ -937,11 +940,14 @@ async function makeAnimatedStickerImpl(video, meta = {}, options = {}) {
     // A figurinha fica SEMPRE em 512×512 (padrão do WhatsApp). Para caber no limite de tamanho,
     // a escada reduz só a taxa de quadros e a qualidade de compressão — nunca a resolução —
     // e, em último caso, encurta a duração (10 s → 8 s → 6 s).
+    // v3.2.4: degraus mais altos no topo — clipes curtos saem com mais fps e qualidade
     const presets = [
-      [12, 48, requestedSeconds],
-      [10, 38, requestedSeconds],
-      [8, 30, requestedSeconds],
-      [7, 22, requestedSeconds],
+      [15, 72, Math.min(requestedSeconds, 6)],
+      [14, 62, requestedSeconds],
+      [12, 52, requestedSeconds],
+      [10, 42, requestedSeconds],
+      [8, 32, requestedSeconds],
+      [7, 24, requestedSeconds],
       [6, 16, requestedSeconds],
       [6, 14, Math.min(requestedSeconds, 8)],
       [5, 12, Math.min(requestedSeconds, 6)],
@@ -1101,6 +1107,204 @@ export async function downloadDirectMp4(input) {
   if (!/\.mp4$/i.test(url.pathname)) throw new Error('Use um link direto cujo arquivo termine em .mp4. Páginas de plataformas não são links diretos.');
   const address = await publicLookup(url.hostname);
   return requestMp4(url, address, 0);
+}
+
+// ───────── Preparação de vídeo para o WhatsApp: MP4 inline em HD, nunca documento ─────────
+
+/** O WhatsApp aceita vídeo inline com folga até ~16 MB; acima disso ele comprime do lado dele. */
+export const WA_VIDEO_TARGET_BYTES = 15.5 * 1024 * 1024;
+const WA_AUDIO_KBPS = 128;
+const WA_HEADROOM = 0.92;
+
+function hasFfmpeg() {
+  try {
+    const res = spawnSync(ffmpegPath(), ['-version'], { stdio: 'ignore', timeout: 4000, windowsHide: true });
+    return res.status === 0;
+  } catch {
+    return false;
+  }
+}
+
+function ffprobePath() {
+  return ffmpegPath().replace(/ffmpeg(\.exe)?$/i, 'ffprobe$1');
+}
+
+let ffprobeOk = null;
+function hasFfprobe() {
+  if (ffprobeOk !== null) return ffprobeOk;
+  try {
+    const res = spawnSync(ffprobePath(), ['-version'], { stdio: 'ignore', timeout: 4000, windowsHide: true });
+    ffprobeOk = res.status === 0;
+  } catch {
+    ffprobeOk = false;
+  }
+  return ffprobeOk;
+}
+
+/** Calcula o plano de bitrate para caber no limite do WhatsApp (função pura, testável). */
+export function computeWhatsAppVideoPlan({ duration = null, maxBytes = WA_VIDEO_TARGET_BYTES } = {}) {
+  const dur = Number(duration);
+  if (!Number.isFinite(dur) || dur <= 0) {
+    return { knownDuration: false, audioKbps: WA_AUDIO_KBPS, videoKbps: null, budgetKbps: null };
+  }
+  const budgetKbps = Math.floor((maxBytes * 8 * WA_HEADROOM) / dur / 1000);
+  return {
+    knownDuration: true,
+    audioKbps: WA_AUDIO_KBPS,
+    budgetKbps,
+    videoKbps: Math.max(200, budgetKbps - WA_AUDIO_KBPS),
+  };
+}
+
+/** Lê a duração real do vídeo com ffprobe (retorna null se indisponível). */
+export async function probeVideoDuration(video) {
+  if (!Buffer.isBuffer(video) || video.length < 16) return null;
+  if (video.toString('ascii', 4, 8) !== 'ftyp') return null;
+  if (!hasFfprobe()) return null;
+  const dir = await mkdtemp(join(tmpdir(), 'bmax-dur-'));
+  try {
+    const input = join(dir, 'v.mp4');
+    await writeFile(input, video, { mode: 0o600 });
+    const out = await runBuffer(
+      ffprobePath(),
+      ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', input],
+      10_000
+    ).catch(() => Buffer.alloc(0));
+    const sec = Number(String(out).trim().split(/\s+/)[0]);
+    return Number.isFinite(sec) && sec > 0 ? sec : null;
+  } catch {
+    return null;
+  } finally {
+    await safeCleanup(dir);
+  }
+}
+
+/**
+ * Prepara o vídeo para envio inline no WhatsApp (sempre MP4 de vídeo, nunca documento).
+ * • Se já é MP4 e cabe no limite → devolve como veio (qualidade máxima preservada, sem recodificar).
+ * • Se é grande demais e sabemos a duração → recodifica na MAIOR resolução que couber (até 1080p HD).
+ * • Sem FFmpeg/duração → devolve o original; o WhatsApp comprime do lado dele (nunca vira documento).
+ */
+export async function prepareWhatsAppVideo(video, options = {}) {
+  const maxBytes = Math.max(1024 * 1024, Number(options.maxBytes || WA_VIDEO_TARGET_BYTES));
+  if (!Buffer.isBuffer(video) || video.length < 16) {
+    throw new Error('Vídeo inválido para envio no WhatsApp.');
+  }
+  const isMp4 = video.toString('ascii', 4, 8) === 'ftyp';
+  const originalQuality = options.originalQuality || null;
+
+  // Já está no formato ideal (MP4) e cabe: mantém a qualidade original intacta
+  if (isMp4 && video.length <= maxBytes && !options.forceTranscode) {
+    return {
+      buffer: video,
+      mimetype: 'video/mp4',
+      transcoded: false,
+      quality: originalQuality || 'original',
+      height: options.height || null,
+      fps: options.fps || null,
+      size: video.length,
+    };
+  }
+
+  if (!hasFfmpeg()) {
+    return {
+      buffer: video,
+      mimetype: 'video/mp4',
+      transcoded: false,
+      quality: originalQuality || 'original',
+      height: options.height || null,
+      fps: options.fps || null,
+      size: video.length,
+    };
+  }
+
+  const duration = Number(options.duration) > 0 ? Number(options.duration) : (await probeVideoDuration(video).catch(() => null));
+  if (!Number.isFinite(duration) || duration <= 0) {
+    // Sem duração não dá para garantir o tamanho: envia o original (o WhatsApp comprime).
+    return {
+      buffer: video,
+      mimetype: 'video/mp4',
+      transcoded: false,
+      quality: originalQuality || 'original',
+      height: options.height || null,
+      fps: options.fps || null,
+      size: video.length,
+    };
+  }
+
+  const plan = computeWhatsAppVideoPlan({ duration, maxBytes });
+  const dir = await mkdtemp(join(tmpdir(), 'bmax-wavideo-'));
+  try {
+    const input = join(dir, 'entrada.mp4');
+    await writeFile(input, video, { mode: 0o600 });
+
+    let best = null;
+    for (const height of [1080, 720, 480, 360]) {
+      const output = join(dir, `hd-${height}.mp4`);
+      const scale = height >= 1080
+        ? 'scale=\'trunc(min(1920,iw)/2)*2\':-2:flags=lanczos'
+        : `scale='trunc(min(1920,iw)/2)*2':'if(gt(ih,${height}),${height},ih)':flags=lanczos`;
+      const args = [
+        '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
+        '-i', input,
+        '-vf', `${scale},format=yuv420p`,
+        '-c:v', 'libx264', '-preset', 'medium', '-profile:v', 'high', '-level', '4.1',
+        '-pix_fmt', 'yuv420p',
+        '-b:v', `${plan.videoKbps}k`, '-maxrate', `${Math.floor(plan.videoKbps * 1.2)}k`, '-bufsize', `${plan.videoKbps * 2}k`,
+        '-c:a', 'aac', '-b:a', `${plan.audioKbps}k`, '-ar', '44100', '-ac', '2',
+        '-movflags', '+faststart',
+        output,
+      ];
+      try {
+        await run(ffmpegPath(), args, 180_000);
+        const info = await stat(output);
+        if (info.size < 1024) continue;
+        const out = await readFile(output);
+        if (out.length <= maxBytes) {
+          const sizeMb = (out.length / (1024 * 1024)).toFixed(1);
+          return {
+            buffer: out,
+            mimetype: 'video/mp4',
+            transcoded: true,
+            quality: `${height}p HD`,
+            height,
+            fps: options.fps || null,
+            size: out.length,
+            sizeLabel: `${sizeMb} MB`,
+            originalQuality,
+          };
+        }
+        if (!best || out.length < best.length) best = out;
+      } catch (error) {
+        if (/não foi encontrado/i.test(String(error?.message || ''))) throw error;
+        continue;
+      }
+    }
+
+    if (best) {
+      return {
+        buffer: best,
+        mimetype: 'video/mp4',
+        transcoded: true,
+        quality: 'HD',
+        height: null,
+        fps: options.fps || null,
+        size: best.length,
+        originalQuality,
+      };
+    }
+    return {
+      buffer: video,
+      mimetype: 'video/mp4',
+      transcoded: false,
+      quality: originalQuality || 'original',
+      height: options.height || null,
+      fps: options.fps || null,
+      size: video.length,
+    };
+  } finally {
+    await safeCleanup(dir);
+  }
 }
 
 // ───────── Tempos de geração (para cada figurinha, !tempos, !ping e painel) ─────────

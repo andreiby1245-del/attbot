@@ -218,6 +218,7 @@ function buildYtDlpArgs({
     '--print', 'after_move:%(acodec)s',
     '--print', 'after_move:%(format_id)s',
     '--print', 'after_move:%(uploader)s',
+    '--print', 'after_move:%(duration)s',
   ];
 
   if (audioOnly) {
@@ -780,6 +781,8 @@ export async function downloadPlatformVideo(rawUrl, options = {}) {
     const vcodec = cleanField(lines[3], 30);
     const acodec = cleanField(lines[4], 30);
     const formatId = cleanField(lines[5], 40);
+    const durationRaw = Number(String(lines[6] || '').replace(/[^\d.]/g, ''));
+    const duration = Number.isFinite(durationRaw) && durationRaw > 0 ? durationRaw : null;
     const qualityLabel = height ? `${height}p${fps ? ` · ${fps}fps` : ''}` : 'melhor qualidade';
 
     return {
@@ -796,6 +799,7 @@ export async function downloadPlatformVideo(rawUrl, options = {}) {
       vcodec,
       acodec,
       formatId,
+      duration,
     };
   } finally {
     try {

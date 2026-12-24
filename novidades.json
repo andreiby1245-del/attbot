@@ -1,16 +1,18 @@
 {
-  "version": "3.2.3",
-  "previousVersion": "3.2.2",
+  "version": "3.2.4",
+  "previousVersion": "3.2.3",
   "releasedAt": "2026-12-24",
   "repo": "andreiby1245-del/attbot",
   "branch": "main",
-  "title": "Bmax 2.0 v3.2.3 — Correção do download do X (extractUrl) e links sem https://",
-  "summary": "Corrige o erro 'extractUrl is not defined' ao usar !b (especialmente em links do X/Twitter), ativa resposta com link também no !musica, aceita links sem https:// (como x.com/...) e adiciona fallback secundário via VxTwitter.",
+  "title": "Bmax 2.0 v3.2.4 — Vídeo MP4 HD inline (sem documento), Baileys 7.3.0 e figurinhas melhores",
+  "summary": "Vídeos passam a ser enviados sempre como MP4 de vídeo no WhatsApp em HD (nunca como arquivo), Baileys atualizado para 7.3.0, figurinhas estáticas e com som com mais qualidade.",
   "highlights": [
-    "🔧 Corrigido o erro 'extractUrl is not defined' ao baixar vídeos com !b (X/Twitter, YouTube, TikTok e Instagram).",
-    "🔗 Links mais fáceis: !b e !musica agora aceitam links mesmo sem https:// (ex.: x.com/usuario/status/...) e textos sem link mostram a ajuda corretamente.",
-    "🎵 !musica agora também funciona respondendo a uma mensagem que contenha o link do vídeo.",
-    "🛡️ Download do X mais resistente: yt-dlp → FxTwitter → VxTwitter (MP4 oficial em video.twimg.com na maior qualidade disponível)."
+    "🎬 Vídeo sempre como MP4 de vídeo inline no WhatsApp — acabou o envio em arquivo/documento. Se o original for grande, o bot recodifica na MAIOR resolução que couber (até 1080p HD) mantendo H.264/AAC e faststart.",
+    "🚀 Baileys atualizado de 7.2.2 para 7.3.0 (conexão e reconexão mais estáveis; todas as APIs usadas conferidas).",
+    "🖼️ Figurinhas estáticas com mais qualidade: orçamento 100 KB → 128 KB, esforço de compressão maior e alpha melhor.",
+    "🔊 Figurinhas com som mais nítidas: áudio Opus 32k → 48k.",
+    "🎞️ Figurinhas animadas: degraus mais altos (até 15 fps e qualidade 72) para clipes curtos.",
+    "📥 A qualidade baixada e a aplicada continuam na legenda (ex.: 1080p · 60fps · H264/AAC · 45 MB · HD)."
   ],
   "newCommands": [],
   "protectedPaths": [

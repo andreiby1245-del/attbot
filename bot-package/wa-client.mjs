@@ -45,7 +45,7 @@ import { detectImageRequest, findImage } from './images.mjs';
 import { createTasteMemory } from './taste.mjs';
 import { createSoundMenu, parseMenuCommand } from './sound-menu.mjs';
 import { createGroupGreeter, buildUpdateNotice, buildWelcomeImage, buildReminderFire } from './greeter.mjs';
-import { stickerTimings, formatStickerTime, normalizeFit } from './media.mjs';
+import { stickerTimings, formatStickerTime, normalizeFit, prepareWhatsAppVideo, WA_VIDEO_TARGET_BYTES } from './media.mjs';
 import { performance } from 'node:perf_hooks';
 import { createMemeCatalog } from './memes.mjs';
 import { createAiMemory, parseMemoryCommand, buildProfilePrompt, PROFILE_SYSTEM } from './memory.mjs';
@@ -1486,7 +1486,15 @@ export function createWhatsAppController({
     if (!link) return false;
     const clip = await downloadVideo(link, { prefix: config.settings.prefix, cookiesFile: config.settings.cookiesFile || process.env.YT_DLP_COOKIES }).catch(() => null);
     if (!clip) return false;
-    await sendSafe(activeSock, jid, { video: clip.buffer, mimetype: clip.ext === 'webm' ? 'video/webm' : 'video/mp4', caption: `${answerText}\n\n_🎬 ${clip.title || clip.platform}_`.slice(0, 1024) }, rawMsg);
+    // v3.2.4: MP4 inline em HD (nunca documento)
+    const ready = await prepareWhatsAppVideo(clip.buffer, {
+      maxBytes: WA_VIDEO_TARGET_BYTES,
+      duration: clip.duration,
+      originalQuality: clip.quality,
+      height: clip.height,
+      fps: clip.fps,
+    }).catch(() => ({ buffer: clip.buffer, mimetype: 'video/mp4', quality: clip.quality }));
+    await sendSafe(activeSock, jid, { video: ready.buffer, mimetype: ready.mimetype || 'video/mp4', caption: `${answerText}\n\n_🎬 ${clip.title || clip.platform}${ready.transcoded ? ' · ' + ready.quality : ''}_`.slice(0, 1024) }, rawMsg);
     return true;
   }
   async function processIncomingMessage(activeSock, rawMsg) {
@@ -1794,31 +1802,29 @@ export function createWhatsAppController({
             prefix: config.settings.prefix,
             cookiesFile: config.settings.cookiesFile || process.env.YT_DLP_COOKIES,
           });
-          const sizeMb = (clip.size / (1024 * 1024)).toFixed(1);
-          const qLabel = clip.quality || (clip.height ? `${clip.height}p` : 'melhor qualidade');
+          // v3.2.4: sempre MP4 de vídeo inline em HD — nunca documento
+          await sendSafe(activeSock, jid, { text: '🎬 Ajustando o vídeo para a melhor qualidade do WhatsApp (HD)…' }, rawMsg).catch(() => {});
+          const ready = await prepareWhatsAppVideo(clip.buffer, {
+            maxBytes: WA_VIDEO_TARGET_BYTES,
+            duration: clip.duration,
+            originalQuality: clip.quality,
+            height: clip.height,
+            fps: clip.fps,
+          });
+          const sizeMb = (ready.size / (1024 * 1024)).toFixed(1);
+          const qLabel = ready.transcoded ? `${ready.quality}` : (clip.quality || (clip.height ? `${clip.height}p` : 'melhor qualidade'));
+          const hdTag = ready.transcoded ? ' · HD' : '';
           const codecTxt = clip.vcodec && clip.vcodec !== 'none' ? ` · ${clip.vcodec}${clip.acodec && clip.acodec !== 'none' ? '/' + clip.acodec : ''}` : '';
           const caption = clip.title
-            ? `📥 *${clip.title}*\n_${clip.platform} · ${qLabel}${codecTxt} · ${sizeMb} MB · ${config.settings.name} por ${config.settings.author}_`
-            : `📥 Vídeo ${clip.platform} · ${qLabel}${codecTxt} · ${sizeMb} MB · ${config.settings.name} por ${config.settings.author}`;
-          // WhatsApp: vídeo inline até 16 MB; acima disso envia como documento para manter a qualidade
-          const asDocument = clip.size > 16 * 1024 * 1024;
-          const safeName = `${(clip.title || 'video').replace(/[^\w\s.-]/g, '').slice(0, 60).trim() || 'video'}.${clip.ext || 'mp4'}`;
-          if (asDocument) {
-            await sendSafe(activeSock, jid, {
-              document: clip.buffer,
-              mimetype: clip.ext === 'webm' ? 'video/webm' : 'video/mp4',
-              fileName: safeName,
-              caption,
-            }, rawMsg);
-          } else {
-            await sendSafe(activeSock, jid, {
-              video: clip.buffer,
-              mimetype: clip.ext === 'webm' ? 'video/webm' : 'video/mp4',
-              caption,
-            }, rawMsg);
-          }
+            ? `📥 *${clip.title}*\n_${clip.platform} · ${qLabel}${hdTag}${codecTxt} · ${sizeMb} MB · ${config.settings.name} por ${config.settings.author}_`
+            : `📥 Vídeo ${clip.platform} · ${qLabel}${hdTag}${codecTxt} · ${sizeMb} MB · ${config.settings.name} por ${config.settings.author}`;
+          await sendSafe(activeSock, jid, {
+            video: ready.buffer,
+            mimetype: ready.mimetype,
+            caption,
+          }, rawMsg);
           state.messagesHandled += 1;
-          emitLog('BOT', `Vídeo ${clip.platform} enviado (${qLabel}${codecTxt}, ${sizeMb} MB${asDocument ? ', como documento' : ''})`);
+          emitLog('BOT', `Vídeo ${clip.platform} enviado como MP4 (${qLabel}${hdTag}, ${sizeMb} MB${ready.transcoded ? ', otimizado p/ WhatsApp' : ', sem recodificação'})`);
           notifyState();
           await rewardMedia(activeSock, jid, rawMsg, sender, 'download', config);
           await publishToChannels(activeSock, {
@@ -1827,9 +1833,7 @@ export function createWhatsAppController({
             rawMsg,
             jid,
             sendContent: async targetJid =>
-              asDocument
-                ? activeSock.sendMessage(targetJid, { document: clip.buffer, mimetype: clip.ext === 'webm' ? 'video/webm' : 'video/mp4', fileName: safeName, caption })
-                : activeSock.sendMessage(targetJid, { video: clip.buffer, mimetype: clip.ext === 'webm' ? 'video/webm' : 'video/mp4', caption }),
+              activeSock.sendMessage(targetJid, { video: ready.buffer, mimetype: ready.mimetype, caption }),
           });
           return;
         }
