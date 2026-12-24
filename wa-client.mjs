@@ -33,7 +33,7 @@ import {
   formatClock,
   extractVideoFrame,
 } from './media.mjs';
-import { downloadVideo, downloadAudio, isPlatformUrl, detectPlatform, resolveCookiesFile } from './download.mjs';
+import { downloadVideo, downloadAudio, isPlatformUrl, detectPlatform, resolveCookiesFile, resolveCookiesBrowser } from './download.mjs';
 import { installSoundStickerCodec, buildSoundStickerEnvelope } from './sound-sticker.mjs';
 import { runAiAssistant, detectIntent, summarizeForWhatsApp, buildResearchQuery, matchCustomCommand, stickerCaptionFromRequest } from './ai.mjs';
 import { forwardToChannels } from './channel.mjs';
@@ -1484,7 +1484,7 @@ export function createWhatsAppController({
     const results = await searchWebResults(`${subject} vídeo youtube`, { braveKey: config.settings.braveKey, tavilyKey: config.settings.tavilyKey, serperKey: config.settings.serperKey }).catch(() => []);
     const link = results.map(item => item.url).find(url => isPlatformUrl(url));
     if (!link) return false;
-    const clip = await downloadVideo(link, { prefix: config.settings.prefix, cookiesFile: config.settings.cookiesFile || process.env.YT_DLP_COOKIES }).catch(() => null);
+    const clip = await downloadVideo(link, { prefix: config.settings.prefix, cookiesFile: config.settings.cookiesFile || process.env.YT_DLP_COOKIES, cookiesBrowser: config.settings.cookiesBrowser || process.env.YT_DLP_BROWSER }).catch(() => null);
     if (!clip) return false;
     await sendSafe(activeSock, jid, { video: clip.buffer, mimetype: clip.ext === 'webm' ? 'video/webm' : 'video/mp4', caption: `${answerText}\n\n_🎬 ${clip.title || clip.platform}_`.slice(0, 1024) }, rawMsg);
     return true;
@@ -1762,7 +1762,7 @@ export function createWhatsAppController({
 
         if (featureName === 'b') {
           if (!parsed.args) {
-            const hasCookies = Boolean(resolveCookiesFile({ cookiesFile: config.settings.cookiesFile || process.env.YT_DLP_COOKIES }));
+            const hasCookies = Boolean(resolveCookiesBrowser({ cookiesBrowser: config.settings.cookiesBrowser || process.env.YT_DLP_BROWSER }) || resolveCookiesFile({ cookiesFile: config.settings.cookiesFile || process.env.YT_DLP_COOKIES }));
             await sendSafe(activeSock, jid, {
               text:
                 `📥 *Download de vídeo (melhor qualidade)*\n\n` +
@@ -1789,6 +1789,7 @@ export function createWhatsAppController({
           const clip = await downloadVideo(link, {
             prefix: config.settings.prefix,
             cookiesFile: config.settings.cookiesFile || process.env.YT_DLP_COOKIES,
+            cookiesBrowser: config.settings.cookiesBrowser || process.env.YT_DLP_BROWSER,
           });
           const sizeMb = (clip.size / (1024 * 1024)).toFixed(1);
           const qLabel = clip.quality || (clip.height ? `${clip.height}p` : 'melhor qualidade');
@@ -2365,7 +2366,7 @@ export function createWhatsAppController({
           if (!(await gate('download'))) return;
           await sendSafe(activeSock, jid, { text: `🎵 Baixando áudio... *${input.slice(0, 60)}*` }, rawMsg);
           const t0 = performance.now();
-          const audio = await downloadAudio(input, { prefix: pfx, cookiesFile: config.settings.cookiesFile || process.env.YT_DLP_COOKIES });
+          const audio = await downloadAudio(input, { prefix: pfx, cookiesFile: config.settings.cookiesFile || process.env.YT_DLP_COOKIES, cookiesBrowser: config.settings.cookiesBrowser || process.env.YT_DLP_BROWSER });
           const ms = Math.max(1, Math.round(performance.now() - t0));
           const caption = `🎵 *${audio.title || 'Áudio'}*${audio.artist ? `\n👤 ${audio.artist}` : ''}\n_${audio.platform} · ${Math.max(1, Math.round(audio.size / 1024))} KB · ${(ms / 1000).toFixed(1).replace('.', ',')}s_`;
           const safeName = `${(audio.title || 'audio').replace(/[^\w\s.-]/g, '').slice(0, 60).trim() || 'audio'}.${audio.ext || 'mp3'}`;

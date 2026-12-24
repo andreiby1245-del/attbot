@@ -399,6 +399,7 @@ function go(page){
     : '';
   renderCurrent();
   if (page === 'channels' && typeof loadLocalGroups === 'function') void loadLocalGroups();
+  if (page === 'login' && typeof loadLoginState === 'function') void loadLoginState();
   if (typeof plusOnPage === 'function') plusOnPage(page);
 }
 
@@ -670,6 +671,7 @@ function renderExtensions(){
 }
 
 let loginState = null;
+let selectedBrowser = 'chrome';
 async function loadLoginState(){
   try { loginState = await api('/cookies'); } catch { loginState = null; }
   const pill = document.getElementById('loginPill');
@@ -679,54 +681,114 @@ async function loadLoginState(){
     pill.className = 'nav-pill' + (on ? ' on' : '');
   }
 }
+function openYoutubeLogin(){
+  // Abre a página oficial de login do YouTube (volta para youtube.com logado) em nova aba
+  window.open('https://www.youtube.com/login', '_blank', 'noopener');
+  toast('Faça login no YouTube na aba que abriu e volte aqui para clicar em "Estou logado".');
+}
+function pickLoginBrowser(b){
+  selectedBrowser = b;
+  document.querySelectorAll('[data-browser]').forEach(el => {
+    const active = el.getAttribute('data-browser') === b;
+    el.style.borderColor = active ? '#b6ed85' : '#343e36';
+    el.style.background = active ? '#24351f' : '#131814';
+    el.style.color = active ? '#b6ed85' : '#dce4db';
+  });
+}
 function renderLogin(){
   const s = loginState || {};
   const connected = Boolean(s.connected);
   const count = Number(s.count || 0);
-  const domains = Array.isArray(s.domains) ? s.domains : [];
+  const browserLabel = (s.browser || (s.path || '').startsWith('Navegador') ? (s.browser || String(s.path).replace(/^Navegador \((.*)\)$/, '$1')) : '').toUpperCase();
+  const bNames = [['chrome','Chrome'],['edge','Edge'],['firefox','Firefox'],['brave','Brave']];
   document.getElementById('view-login').innerHTML = `
+    ${connected ? `
+      <div class="note" style="margin:0 0 16px 0;border-color:#6fa34f;background:#1c2b19;color:#cde4bd;font-size:13px">
+        ✅ <strong>Você está logado e pronto para usar!</strong> Sua conta está conectada${browserLabel ? ' via <b>' + esc(browserLabel) + '</b>' : ''} (${count || 'válidos'} cookies). Já pode mandar <code>!b</code> no WhatsApp para baixar vídeos com login ou +18.
+      </div>
+    ` : ''}
+    <div class="panel" style="margin-bottom:16px;border-color:#445c3c">
+      <div class="panel-hd"><h2>🔑 Login no YouTube (3 passos rápidos)</h2><span class="tag">${connected ? 'Conectado' : 'Aguardando login'}</span></div>
+      <div class="form-pad">
+        <div style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
+          <div style="padding:14px;border:1px solid #354232;border-radius:10px;background:#161c17">
+            <div style="font:10px var(--mono);color:#b6ed85;margin-bottom:6px">PASSO 1</div>
+            <strong style="font-size:14px">Entre no YouTube</strong>
+            <p style="font-size:12px;color:var(--muted);margin:6px 0 12px;line-height:1.5">Clique abaixo, faça login com seu Google/YouTube e confirme que abriu <b>youtube.com</b> logado.</p>
+            <button type="button" class="btn pri" style="width:100%" onclick="openYoutubeLogin()">Ir para o YouTube fazer login ↗</button>
+          </div>
+          <div style="padding:14px;border:1px solid #354232;border-radius:10px;background:#161c17">
+            <div style="font:10px var(--mono);color:#b6ed85;margin-bottom:6px">PASSO 2</div>
+            <strong style="font-size:14px">Volte e escolha o navegador</strong>
+            <p style="font-size:12px;color:var(--muted);margin:6px 0 10px;line-height:1.5">Qual navegador você usou para logar?</p>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              ${bNames.map(([id, label]) => {
+                const act = selectedBrowser === id;
+                return `<button type="button" data-browser="${id}" onclick="pickLoginBrowser('${id}')" style="cursor:pointer;padding:6px 10px;border-radius:7px;border:1px solid ${act ? '#b6ed85' : '#343e36'};background:${act ? '#24351f' : '#131814'};color:${act ? '#b6ed85' : '#dce4db'};font-size:12px;font-weight:600">${label}</button>`;
+              }).join('')}
+            </div>
+          </div>
+          <div style="padding:14px;border:1px solid #354232;border-radius:10px;background:#161c17">
+            <div style="font:10px var(--mono);color:#b6ed85;margin-bottom:6px">PASSO 3</div>
+            <strong style="font-size:14px">Retorne conectado</strong>
+            <p style="font-size:12px;color:var(--muted);margin:6px 0 12px;line-height:1.5">O bot importa sua sessão do navegador direto para os downloads.</p>
+            <button type="button" id="btnConnectBrowser" class="btn pri" style="width:100%" onclick="connectFromBrowser()">Estou logado — Conectar</button>
+          </div>
+        </div>
+        <div id="loginFeedback" style="font-size:12px;color:#b6ed85;min-height:18px">${connected ? 'Sua sessão está ativa e pronta.' : 'Dica: no Firefox costuma importar mais rápido; no Chrome/Edge, se der erro de permissão, feche o navegador e clique em Conectar.'}</div>
+      </div>
+    </div>
     <div class="grid-2">
       <div class="panel">
-        <div class="panel-hd"><h2>🔑 Conectar conta (YouTube / TikTok / Instagram)</h2><span class="tag">${connected ? 'Conectado' : 'Não conectado'}</span></div>
+        <div class="panel-hd"><h2>Ou cole o cookies.txt manualmente</h2><span class="tag">opcional</span></div>
         <div class="form-pad">
-          <p style="margin:0;font-size:13px;line-height:1.65;color:#c9d2ca">
-            Vídeos com <b>login</b> ou <b>+18</b> só baixam com cookies da sua conta. Cole abaixo o conteúdo do arquivo <code>cookies.txt</code> (formato Netscape) exportado do navegador.
-          </p>
-          <div class="note" style="margin:0">
-            <strong>Como exportar:</strong> no PC, logado no YouTube, instale a extensão <b>Get cookies.txt</b> (ou use o exportador do navegador), clique no ícone e copie o texto. Cole aqui e clique em <b>Conectar</b>. O bot salva em <code>dados/cookies.txt</code> e passa a baixar vídeos com login/+18.
-          </div>
           <label class="fld">Conteúdo do cookies.txt (Netscape)
-            <textarea id="loginCookiesIn" rows="9" placeholder="# Netscape HTTP Cookie File&#10;.youtube.com&#9;TRUE&#9;/&#9;TRUE&#9;0&#9;VISITOR_INFO1_LIVE&#9;...&#10;.youtube.com&#9;TRUE&#9;/&#9;TRUE&#9;0&#9;__Secure-3PSID&#9;..."></textarea>
+            <textarea id="loginCookiesIn" rows="7" placeholder="# Netscape HTTP Cookie File&#10;.youtube.com&#9;TRUE&#9;/&#9;TRUE&#9;0&#9;VISITOR_INFO1_LIVE&#9;...&#10;.youtube.com&#9;TRUE&#9;/&#9;TRUE&#9;0&#9;__Secure-3PSID&#9;..."></textarea>
           </label>
           <div class="btn-row">
-            <button class="btn pri" onclick="saveLoginCookies()">Conectar conta</button>
-            <button class="btn" onclick="testLoginCookies()">Testar download</button>
-            <button class="btn danger" onclick="clearLoginCookies()">Desconectar</button>
+            <button class="btn pri" onclick="saveLoginCookies()">Salvar cookies</button>
+            <button class="btn danger" onclick="clearLoginCookies()">Desconectar conta</button>
           </div>
-          <small style="color:var(--muted);font-size:11px">Nunca compartilhe seus cookies. Eles ficam só no seu PC (dados/cookies.txt) e nunca são enviados para o GitHub.</small>
+          <small style="color:var(--muted);font-size:11px">Fica salvo só no seu PC (dados/cookies.txt / config.json) e nunca vai para o GitHub.</small>
         </div>
       </div>
-      <div style="display:grid;gap:14px;align-content:start">
-        <div class="panel">
-          <div class="panel-hd"><h2>Status da conexão</h2></div>
-          <div class="form-pad" style="font-size:13px">
-            <div>Estado: <b style="color:${connected ? '#b6ed85' : '#e0a390'}">${connected ? '✅ Conectado' : '❌ Não conectado'}</b></div>
-            <div>Cookies válidos: <b>${count}</b></div>
-            <div>Domínios: <b>${domains.length ? domains.join(', ') : '—'}</b></div>
-            <div>Arquivo: <code>${esc(s.path || 'dados/cookies.txt')}</code></div>
-            ${s.updatedAt ? `<div>Atualizado em: <b>${esc(new Date(s.updatedAt).toLocaleString('pt-BR'))}</b></div>` : ''}
-          </div>
-        </div>
-        <div class="panel">
-          <div class="panel-hd"><h2>Qualidade dos downloads</h2></div>
-          <div class="form-pad" style="font-size:13px;line-height:1.65;color:#c9d2ca">
-            O bot sempre baixa a <b>melhor qualidade possível</b> (sem teto 720p) e mostra a qualidade na legenda (ex.: <code>1080p · 60fps · H264/AAC · 45 MB</code>). Vídeos grandes (&gt;16 MB) vão como documento para não perder qualidade.
+      <div class="panel">
+        <div class="panel-hd"><h2>Status da conexão</h2><button class="btn" style="min-height:28px;padding:0 10px;font-size:11px" onclick="refreshLoginNow()">Atualizar</button></div>
+        <div class="form-pad" style="font-size:13px">
+          <div>Estado: <b style="color:${connected ? '#b6ed85' : '#e0a390'}">${connected ? '✅ Conectado' : '❌ Não conectado'}</b></div>
+          <div>Origem dos cookies: <b>${esc(s.path || '—')}</b></div>
+          <div>Cookies no arquivo: <b>${count}</b></div>
+          <div>Domínios: <b>${Array.isArray(s.domains) && s.domains.length ? esc(s.domains.join(', ')) : '—'}</b></div>
+          ${s.updatedAt ? `<div>Atualizado em: <b>${esc(new Date(s.updatedAt).toLocaleString('pt-BR'))}</b></div>` : ''}
+          <div class="note" style="margin:4px 0 0 0">
+            Qualidade: sempre a <b>maior disponível</b> e mostrada na legenda (ex.: <code>1080p · 60fps</code>). Vídeos &gt;16 MB vão como documento para não perder qualidade.
           </div>
         </div>
       </div>
     </div>
   `;
-  void loadLoginState();
+}
+async function connectFromBrowser(){
+  const btn = document.getElementById('btnConnectBrowser');
+  const fb = document.getElementById('loginFeedback');
+  try {
+    if (btn) { btn.disabled = true; btn.textContent = 'Importando login...'; }
+    if (fb) { fb.textContent = 'Lendo cookies do navegador ' + selectedBrowser + ' e verificando no YouTube... aguarde alguns segundos.'; }
+    const d = await api('/cookies', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'connect-browser', browser: selectedBrowser }) });
+    loginState = d.cookies;
+    toast(d.message || 'Conta conectada! Já pode usar.');
+    if (fb) { fb.textContent = '✅ ' + (d.message || 'Conectado!'); }
+    renderLogin();
+  } catch (e) {
+    const msg = e.message || 'Não foi possível conectar automaticamente.';
+    if (fb) { fb.style.color = '#e0a390'; fb.textContent = msg; }
+    toast(msg, true);
+  }
+}
+async function refreshLoginNow(){
+  await loadLoginState();
+  if (currentPage === 'login') renderLogin();
+  toast(loginState?.connected ? 'Conectado!' : 'Ainda sem cookies conectados.', !loginState?.connected);
 }
 async function saveLoginCookies(){
   const txt = document.getElementById('loginCookiesIn').value.trim();
@@ -736,12 +798,6 @@ async function saveLoginCookies(){
     loginState = d.cookies;
     toast(`Conta conectada! ${d.cookies.count} cookies salvos.`);
     renderLogin();
-  } catch (e) { toast(e.message, true); }
-}
-async function testLoginCookies(){
-  try {
-    const d = await api('/cookies', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'test' }) });
-    toast(d.message || 'Teste concluído.');
   } catch (e) { toast(e.message, true); }
 }
 async function clearLoginCookies(){
@@ -882,7 +938,16 @@ async function toggleMod(id){
   } catch (err) { toast(err.message, true); }
 }
 
-setTimeout(() => { void syncAll(); startLiveSync(); }, 0);
+window.addEventListener('focus', () => {
+  if (typeof loadLoginState !== 'function') return;
+  void loadLoginState().then(() => {
+    if (typeof currentPage !== 'undefined' && currentPage === 'login') {
+      const active = document.activeElement;
+      if (!active || active.id !== 'loginCookiesIn') renderLogin();
+    }
+  });
+});
+setTimeout(() => { void loadLoginState(); void syncAll(); startLiveSync(); }, 0);
 </script>
 <link rel="stylesheet" href="/panel-v3.css">
 <script src="/panel-extra.js"></script>

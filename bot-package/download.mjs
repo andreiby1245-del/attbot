@@ -96,7 +96,15 @@ function resolveCookiesFile(options = {}) {
   return null;
 }
 
-function buildYtDlpArgs({ url, outTemplate, maxBytes, cookiesFile, playerClient = null, format = null, audioOnly = false }) {
+const ALLOWED_BROWSERS = new Set(['chrome', 'chromium', 'edge', 'firefox', 'brave', 'opera', 'vivaldi']);
+export function resolveCookiesBrowser(options = {}) {
+  const raw = String(options.cookiesBrowser || options.cookiesFromBrowser || process.env.YT_DLP_BROWSER || '').trim().toLowerCase();
+  if (!raw) return null;
+  const [name] = raw.split(':');
+  return ALLOWED_BROWSERS.has(name) ? raw : null;
+}
+
+function buildYtDlpArgs({ url, outTemplate, maxBytes, cookiesFile, cookiesBrowser = null, playerClient = null, format = null, audioOnly = false }) {
   const args = [
     '--no-playlist',
     '--no-warnings',
@@ -109,17 +117,18 @@ function buildYtDlpArgs({ url, outTemplate, maxBytes, cookiesFile, playerClient 
     '-o', outTemplate,
     '--restrict-filenames',
     '--no-part',
-    '--print', 'after_move:%(title)s',
-    '--print', 'after_move:%(height)s',
-    '--print', 'after_move:%(fps)s',
-    '--print', 'after_move:%(vcodec)s',
-    '--print', 'after_move:%(acodec)s',
-    '--print', 'after_move:%(format_id)s',
   ];
   if (audioOnly) {
+    args.push('--print', 'after_move:%(title)s');
+    args.push('--print', 'after_move:%(uploader)s');
     args.push('-x', '--audio-format', 'mp3', '--audio-quality', '0');
-    args.push('--audio-format', 'mp3');
   } else {
+    args.push('--print', 'after_move:%(title)s');
+    args.push('--print', 'after_move:%(height)s');
+    args.push('--print', 'after_move:%(fps)s');
+    args.push('--print', 'after_move:%(vcodec)s');
+    args.push('--print', 'after_move:%(acodec)s');
+    args.push('--print', 'after_move:%(format_id)s');
     // Melhor qualidade possível: sem teto de altura, prefere MP4/M4A (compatível com WhatsApp)
     args.push('--merge-output-format', 'mp4');
     args.push('--remux-video', 'mp4');
@@ -127,7 +136,10 @@ function buildYtDlpArgs({ url, outTemplate, maxBytes, cookiesFile, playerClient 
     args.push('-f', format || 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best');
   }
   // cookies: yt-dlp ignora clientes android/ios quando há cookies — não forçar player_client nesse caso
-  if (cookiesFile && existsSync(/* turbopackIgnore: true */ cookiesFile)) {
+  const cb = resolveCookiesBrowser({ cookiesBrowser });
+  if (cb) {
+    args.push('--cookies-from-browser', cb);
+  } else if (cookiesFile && existsSync(/* turbopackIgnore: true */ cookiesFile)) {
     args.push('--cookies', cookiesFile);
   } else if (playerClient) {
     args.push('--extractor-args', `youtube:player_client=${playerClient}`);
@@ -138,15 +150,17 @@ function buildYtDlpArgs({ url, outTemplate, maxBytes, cookiesFile, playerClient 
   return args;
 }
 
-async function runYtDlpWithFallback({ url, outTemplate, maxBytes, cookiesFile, audioOnly = false, timeout = 90_000, dir }) {
+async function runYtDlpWithFallback({ url, outTemplate, maxBytes, cookiesFile, cookiesBrowser = null, audioOnly = false, timeout = 90_000, dir }) {
   const clients = [null, 'android', 'ios', 'tv', 'web'];
   let lastError = null;
   let lastStderr = '';
   for (let i = 0; i < clients.length; i++) {
     const playerClient = clients[i];
     // se já temos cookies, não forçar player_client (yt-dlp pula android/ios com cookies)
-    const effectiveClient = cookiesFile ? null : playerClient;
-    const args = buildYtDlpArgs({ url, outTemplate, maxBytes, cookiesFile, playerClient: effectiveClient, audioOnly });
+    const cb = resolveCookiesBrowser({ cookiesBrowser });
+    const hasAuth = Boolean(cb || (cookiesFile && existsSync(/* turbopackIgnore: true */ cookiesFile)));
+    const effectiveClient = hasAuth ? null : playerClient;
+    const args = buildYtDlpArgs({ url, outTemplate, maxBytes, cookiesFile, cookiesBrowser: cb, playerClient: effectiveClient, audioOnly });
     const { code, stderr, stdout } = await runYtDlp(args, timeout, { directory: dir, maxBytes });
     if (code === 0) return { code, stderr, stdout, playerClient: effectiveClient };
     lastStderr = stderr || stdout || '';
@@ -279,10 +293,11 @@ export async function downloadPlatformVideo(rawUrl, options = {}) {
   const maxBytes = Math.min(MAX_VIDEO_BYTES, Math.max(1, Number(options.maxBytes) || MAX_VIDEO_BYTES));
 
   try {
-    const cookiesFile = resolveCookiesFile(options);
+    const cookiesBrowser = resolveCookiesBrowser(options);
+    const cookiesFile = cookiesBrowser ? null : resolveCookiesFile(options);
 
     if (options.runImpl) {
-      const args = buildYtDlpArgs({ url: url.toString(), outTemplate, maxBytes, cookiesFile, playerClient: null });
+      const args = buildYtDlpArgs({ url: url.toString(), outTemplate, maxBytes, cookiesFile, cookiesBrowser, playerClient: null });
       const result = await options.runImpl(args, platform, dir, outTemplate);
       if (!result || !Buffer.isBuffer(result.buffer) || result.buffer.length > maxBytes || result.size > maxBytes) {
         throw new Error('O vídeo excedeu o limite de segurança.');
@@ -295,8 +310,9 @@ export async function downloadPlatformVideo(rawUrl, options = {}) {
       outTemplate,
       maxBytes,
       cookiesFile,
+      cookiesBrowser,
       audioOnly: false,
-      timeout: options.timeout || 90_000,
+      timeout: options.timeout || 120_000,
       dir,
     });
 
@@ -483,12 +499,14 @@ export async function downloadAudio(rawUrl, options = {}) {
   const maxBytes = Math.min(MAX_VIDEO_BYTES, Math.max(1, Number(options.maxBytes) || MAX_VIDEO_BYTES));
 
   try {
-    const cookiesFile = resolveCookiesFile(options);
+    const cookiesBrowser = resolveCookiesBrowser(options);
+    const cookiesFile = cookiesBrowser ? null : resolveCookiesFile(options);
     const { stderr, stdout } = await runYtDlpWithFallback({
       url: target,
       outTemplate,
       maxBytes,
       cookiesFile,
+      cookiesBrowser,
       audioOnly: true,
       timeout: options.timeout || 120_000,
       dir,

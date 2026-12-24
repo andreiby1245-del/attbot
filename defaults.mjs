@@ -311,6 +311,7 @@ export function migrateConfig(input) {
   setDefault('stickerFit', 'cover');
   setDefault('stickerShowTime', 'always'); // 'always' | 'ping'
   setDefault('stickerForceStandard', true);
+  setDefault('cookiesBrowser', '');
   setDefault('startup', { ...DEFAULT_STARTUP });
   setDefault('welcomeImage', true);
   setDefault('pointsNotify', 'smart');

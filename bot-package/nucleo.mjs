@@ -483,20 +483,26 @@ if (process.argv.includes('--console')) {
         });
         return;
       }
-      if (req.method === 'GET' && url.pathname === '/cookies') {
+      const readCookieStatus = async () => {
         const { readFile: rf, stat: st } = await import('node:fs/promises');
+        const cfg = await loadConfig().catch(() => lastGoodConfig);
+        const browser = cfg.settings?.cookiesBrowser || '';
         const cookiesPath = join(dataDir, 'cookies.txt');
         let connected = false, count = 0, domains = [], updatedAt = null;
         try {
           const raw = await rf(cookiesPath, 'utf8');
           const lines = raw.split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith('#'));
           count = lines.length;
-          domains = [...new Set(lines.map(s => { try { return new URL('https://' + s.split(/\s+/)[0]).hostname; } catch { return s.split(/\s+/)[0]; } }).filter(Boolean))].slice(0, 8);
+          domains = [...new Set(lines.map(s => s.split(/\s+/)[0]).filter(Boolean))].slice(0, 8);
           connected = count > 0;
           const info = await st(cookiesPath).catch(() => null);
           updatedAt = info?.mtime ? new Date(info.mtime).toISOString() : null;
         } catch {}
-        sendJson(200, { cookies: { connected, count, domains, path: 'dados/cookies.txt', updatedAt } });
+        if (browser) connected = true;
+        return { cookies: { connected, count, domains, path: browser && !count ? `Navegador (${browser})` : 'dados/cookies.txt', updatedAt, browser } };
+      };
+      if (req.method === 'GET' && url.pathname === '/cookies') {
+        sendJson(200, await readCookieStatus());
         return;
       }
       if (req.method === 'POST' && url.pathname === '/cookies') {
@@ -511,15 +517,76 @@ if (process.argv.includes('--console')) {
           if (lines.length < 1) throw new Error('Nenhum cookie válido encontrado. Exporte no formato Netscape (Get cookies.txt).');
           await mk(dataDir, { recursive: true });
           await wf(cookiesPath, txt.endsWith('\n') ? txt : txt + '\n', 'utf8');
+          const cfg = await loadConfig();
+          cfg.settings.cookiesBrowser = '';
+          await saveConfig(cfg);
           pushLog({ level: 'OK', text: `Conta conectada para downloads: ${lines.length} cookies salvos em dados/cookies.txt.` });
-          const domains = [...new Set(lines.map(s => s.split(/\s+/)[0]))].slice(0, 8);
-          sendJson(200, { cookies: { connected: true, count: lines.length, domains, path: 'dados/cookies.txt', updatedAt: new Date().toISOString() } });
+          sendJson(200, await readCookieStatus());
+          return;
+        }
+        if (body.action === 'connect-browser') {
+          const rawB = String(body.browser || '').trim().toLowerCase();
+          const [bName] = rawB.split(':');
+          if (!['chrome','chromium','edge','firefox','brave','opera','vivaldi'].includes(bName)) {
+            throw new Error('Escolha um navegador válido (Chrome, Edge, Firefox, Brave...).');
+          }
+          const { execFile } = await import('node:child_process');
+          const { ytDlpPath } = await import('./download.mjs');
+          await mk(dataDir, { recursive: true });
+          const tmpOut = join(dataDir, 'cookies-export-tmp.txt');
+          await rmf(tmpOut, { force: true }).catch(() => {});
+          const bin = ytDlpPath();
+          // Exporta os cookies do navegador para dados/cookies.txt com UMA execução do yt-dlp
+          const runRes = await new Promise(resolve => {
+            execFile(bin, [
+              '--cookies-from-browser', bName,
+              '--cookies', tmpOut,
+              '--skip-download', '--no-playlist', '--no-warnings', '--no-progress',
+              '--socket-timeout', '12',
+              'https://www.youtube.com/watch?v=jNQXAC9IVRw',
+            ], { timeout: 60_000, windowsHide: true, maxBuffer: 2 * 1024 * 1024 }, (error, stdout, stderr) => {
+              resolve({ ok: !error, stderr: String(stderr || '') });
+            });
+          });
+          let exportedOk = false;
+          if (runRes.ok) {
+            const text = await rf2(tmpOut, 'utf8').catch(() => '');
+            if (text && text.split(/\r?\n/).some(l => l.trim() && !l.startsWith('#'))) {
+              await wf(cookiesPath, text.endsWith('\n') ? text : text + '\n', 'utf8');
+              exportedOk = true;
+            }
+          }
+          await rmf(tmpOut, { force: true }).catch(() => {});
+
+          // Salva a preferência no config.json (preservado nas atualizações!)
+          const cfg = await loadConfig();
+          if (exportedOk) {
+            cfg.settings.cookiesBrowser = ''; // já temos cookies.txt salvo
+          } else {
+            cfg.settings.cookiesBrowser = rawB; // usa direto do navegador nos downloads
+          }
+          await saveConfig(cfg);
+          pushLog({ level: exportedOk ? 'OK' : 'INFO', text: exportedOk
+            ? `Login do ${bName} importado do navegador e salvo em dados/cookies.txt!`
+            : `Modo navegador ativo (${bName}): o bot usará os cookies diretamente do navegador nos downloads.` });
+
+          const status = await readCookieStatus();
+          if (!exportedOk) status.cookies.path = `Navegador (${rawB})`;
+          sendJson(200, {
+            cookies: status.cookies,
+            message: exportedOk
+              ? 'Login importado com sucesso! Pode usar !b para baixar vídeos com login/+18.'
+              : `Modo navegador (${rawB}) ativado: cookies serão lidos direto do navegador. Se falhar, feche o navegador um instante e tente conectar de novo (ou use o cookies.txt abaixo).`,
+          });
           return;
         }
         if (body.action === 'clear') {
           await rmf(cookiesPath, { force: true }).catch(() => {});
+          const cfg = await loadConfig();
+          cfg.settings.cookiesBrowser = '';
+          await saveConfig(cfg);
           pushLog({ level: 'WARN', text: 'Cookies de download removidos (conta desconectada).' });
-          sendJson(200, { cookies: { connected: false, count: 0, domains: [], path: 'dados/cookies.txt', updatedAt: null } });
+          sendJson(200, await readCookieStatus());
           return;
         }
         if (body.action === 'test') {

@@ -1,17 +1,17 @@
 {
-  "version": "3.1.6",
-  "previousVersion": "3.1.5",
+  "version": "3.1.7",
+  "previousVersion": "3.1.6",
   "releasedAt": "2026-12-16",
   "repo": "andreiby1245-del/attbot",
   "branch": "main",
-  "title": "Bmax 2.0 v3.1.6 — Aba Login YouTube + qualidade mostrada no download",
-  "summary": "Nova aba Login YouTube no painel local para conectar cookies (login/+18), downloads sempre na melhor qualidade com a qualidade exibida na legenda e desempenho melhorado.",
+  "title": "Bmax 2.0 v3.1.7 — Login no YouTube com redirecionamento e retorno conectado",
+  "summary": "Fluxo completo na aba Login YouTube: abre youtube.com/login, você entra com sua conta e volta para o painel clicando em 'Estou logado — Conectar' para importar sua sessão do navegador e baixar vídeos com login/+18.",
   "highlights": [
-    "🔑 Nova aba Login YouTube no painel local: cole o cookies.txt do navegador e conecte sua conta para baixar vídeos com login/+18 (YouTube/TikTok/Instagram).",
-    "🎬 Qualidade mostrada: a legenda do vídeo baixado agora informa a qualidade exata (ex.: 1080p · 60fps · H264/AAC · 45 MB).",
-    "⚡ Melhor desempenho: downloads com fragmentos concorrentes (4x) e fallback automático de player clients do YouTube.",
-    "🎵 !musica em MP3 qualidade máxima; 🌤️ !clima com previsão; 📐 figurinhas 512×512.",
-    "🔄 Auto-update pelo GitHub preservado (sessão/backup/rollback, @todos no aviso)."
+    "🔑 Botão 'Ir para o YouTube fazer login' abre o login oficial em nova aba; ao voltar ao painel o status atualiza automaticamente.",
+    "🔄 'Estou logado — Conectar': importa seus cookies do Chrome, Edge, Firefox ou Brave via yt-dlp e deixa tudo pronto (sessão do WhatsApp não muda).",
+    "🎬 Qualidade mostrada no download: legenda informa a resolução/fps/codecs e tamanho (ex.: 1080p · 60fps · H264/AAC · 45 MB).",
+    "⚡ Mais desempenho: download com 4 fragmentos simultâneos e maior qualidade sempre.",
+    "🔄 Auto-update pelo GitHub preservado (config.json com cookiesBrowser/cookies em dados/ são protegidos)."
   ],
   "newCommands": [
     "!musica",
