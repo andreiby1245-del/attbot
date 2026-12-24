@@ -237,7 +237,7 @@ export async function runSeed(): Promise<void> {
       author: "Andrey",
       prefix: "!",
       timezone: "America/Sao_Paulo",
-      currentVersion: "3.2.2",
+      currentVersion: "3.2.3",
       repoVersion: "2.8.1",
       repoSlug: "andreiby1245-del/attbot",
       repoBranch: "main",
@@ -359,8 +359,8 @@ export async function runSeed(): Promise<void> {
   await db.update(botSettings).set({ currentVersion: "3.1.3" }).where(eqFn(botSettings.currentVersion, "3.1.1"));
   await db.update(botSettings).set({ currentVersion: "3.1.4" }).where(eqFn(botSettings.currentVersion, "3.1.2"));
   await db.update(botSettings).set({ currentVersion: "3.1.5" }).where(eqFn(botSettings.currentVersion, "3.1.3"));
-  for (const prev of ["3.1.4", "3.1.5", "3.1.6", "3.1.7", "3.2.0", "3.2.1"]) {
-    await db.update(botSettings).set({ currentVersion: "3.2.2" }).where(eqFn(botSettings.currentVersion, prev));
+  for (const prev of ["3.1.4", "3.1.5", "3.1.6", "3.1.7", "3.2.0", "3.2.1", "3.2.2"]) {
+    await db.update(botSettings).set({ currentVersion: "3.2.3" }).where(eqFn(botSettings.currentVersion, prev));
   }
   await db.update(botCommands).set({ description: "Baixa vídeos na melhor qualidade de X (Twitter), Instagram, TikTok e YouTube (ou .mp4)." }).where(eqFn(botCommands.name, "b"));
   // aposentar comandos removidos

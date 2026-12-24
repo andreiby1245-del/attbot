@@ -1,17 +1,16 @@
 {
-  "version": "3.2.2",
-  "previousVersion": "3.2.1",
+  "version": "3.2.3",
+  "previousVersion": "3.2.2",
   "releasedAt": "2026-12-24",
   "repo": "andreiby1245-del/attbot",
   "branch": "main",
-  "title": "Bmax 2.0 v3.2.2 — Download de vídeos e áudios do X (antigo Twitter)",
-  "summary": "Download completo para vídeos e GIFs do X (Twitter) na maior qualidade disponível, com fallback automático pela API do FxTwitter, suporte a links x.com/twitter.com/fxtwitter/fixupx/vxtwitter/t.co e login opcional do X no painel.",
+  "title": "Bmax 2.0 v3.2.3 — Correção do download do X (extractUrl) e links sem https://",
+  "summary": "Corrige o erro 'extractUrl is not defined' ao usar !b (especialmente em links do X/Twitter), ativa resposta com link também no !musica, aceita links sem https:// (como x.com/...) e adiciona fallback secundário via VxTwitter.",
   "highlights": [
-    "🐦 Download do X (Twitter) funcionando em !b e !musica: aceita x.com, twitter.com, mobile.x.com, fxtwitter.com, fixupx.com, vxtwitter.com, t.co e posts com vários vídeos (/video/2).",
-    "🎬 Melhor qualidade no X: prioriza o MP4 progressivo de maior bitrate (até 1080p) e baixa mesmo sem FFmpeg instalado.",
-    "🛡️ Fallback automático via FxTwitter: se o yt-dlp falhar ou encontrar post sensível/bloqueado, o bot busca o MP4 direto nos servidores oficiais do X (video.twimg.com) e informa a qualidade baixada.",
-    "💬 Mais prático no grupo: !b e !musica agora extraem o link mesmo com texto antes/depois ou respondendo a uma mensagem que tenha o link.",
-    "🔑 Login opcional do X (Twitter) no painel local (aba Login YouTube / X) para contas protegidas ou +18 estrito."
+    "🔧 Corrigido o erro 'extractUrl is not defined' ao baixar vídeos com !b (X/Twitter, YouTube, TikTok e Instagram).",
+    "🔗 Links mais fáceis: !b e !musica agora aceitam links mesmo sem https:// (ex.: x.com/usuario/status/...) e textos sem link mostram a ajuda corretamente.",
+    "🎵 !musica agora também funciona respondendo a uma mensagem que contenha o link do vídeo.",
+    "🛡️ Download do X mais resistente: yt-dlp → FxTwitter → VxTwitter (MP4 oficial em video.twimg.com na maior qualidade disponível)."
   ],
   "newCommands": [],
   "protectedPaths": [

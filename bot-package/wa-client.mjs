@@ -33,7 +33,7 @@ import {
   formatClock,
   extractVideoFrame,
 } from './media.mjs';
-import { downloadVideo, downloadAudio, isPlatformUrl, detectPlatform, resolveCookiesFile } from './download.mjs';
+import { downloadVideo, downloadAudio, isPlatformUrl, detectPlatform, resolveCookiesFile, extractUrl } from './download.mjs';
 import { installSoundStickerCodec, buildSoundStickerEnvelope } from './sound-sticker.mjs';
 import { runAiAssistant, detectIntent, summarizeForWhatsApp, buildResearchQuery, matchCustomCommand, stickerCaptionFromRequest } from './ai.mjs';
 import { forwardToChannels } from './channel.mjs';
@@ -2361,9 +2361,12 @@ export function createWhatsAppController({
         }
         // ── v3.1.1: música (áudio-only), revelar view-once, link do grupo ──
         if (featureName === 'musica') {
-          const input = (parsed.args || '').trim() || (extracted.text || '').replace(new RegExp('^\\' + pfx + '\\S+\\s*', 'i'), '').trim();
+          const quotedText = quotedMsg?.conversation || quotedMsg?.extendedTextMessage?.text || quotedMsg?.imageMessage?.caption || quotedMsg?.videoMessage?.caption || '';
+          const rawInput = (parsed.args || '').trim() || quotedText.trim();
+          const linkInInput = extractUrl(rawInput);
+          const input = linkInInput || rawInput;
           if (!input) {
-            await sendSafe(activeSock, jid, { text: `Use *${pfx}musica <link ou nome>* para baixar só o áudio.\nEx.: *${pfx}musica https://youtu.be/...* ou *${pfx}musica MC Kevinho*` }, rawMsg);
+            await sendSafe(activeSock, jid, { text: `Use *${pfx}musica <link ou nome>* (ou responda a um link) para baixar só o áudio.\nEx.: *${pfx}musica https://x.com/usuario/status/...* ou *${pfx}musica MC Kevinho*` }, rawMsg);
             return;
           }
           if (!(await gate('download'))) return;

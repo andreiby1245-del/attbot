@@ -36,13 +36,17 @@ const PLATFORM_PATTERNS = [
   { id: 'odysee', re: /(^|\.)(odysee\.com)$/i, label: 'Odysee' },
 ];
 
-/** Extrai o primeiro link http(s) de um texto, removendo pontuação colada no final. */
+const BARE_PLATFORM_RE = /\b((?:www\.|m\.|mobile\.)?(?:x\.com|twitter\.com|t\.co|fxtwitter\.com|vxtwitter\.com|fixupx\.com|fixvx\.com|twittpr\.com|xcancel\.com|instagram\.com|tiktok\.com|vm\.tiktok\.com|vt\.tiktok\.com|youtube\.com|youtu\.be|facebook\.com|fb\.watch|kwai\.com|reddit\.com|redd\.it|vimeo\.com|streamable\.com|threads\.net|threads\.com|bsky\.app)\/[^\s"'<>]+)/i;
+
+/** Extrai o primeiro link http(s) (ou domínio de plataforma sem https://) de um texto, removendo pontuação colada no final. */
 export function extractUrl(input) {
   const raw = String(input || '').trim();
   if (!raw) return '';
   const match = raw.match(/https?:\/\/[^\s"'<>]+/i);
-  const candidate = match ? match[0] : raw.split(/\s+/)[0];
-  return candidate.replace(/[.,;!?)\]}>]+$/, '');
+  if (match) return match[0].replace(/[.,;!?)\]}>]+$/, '');
+  const bare = raw.match(BARE_PLATFORM_RE);
+  if (bare) return `https://${bare[1].replace(/[.,;!?)\]}>]+$/, '')}`;
+  return '';
 }
 
 export function detectPlatform(rawUrl) {
@@ -75,20 +79,24 @@ export function parseTwitterStatusUrl(rawUrl) {
     const path = url.pathname;
     let match = path.match(/^\/(?:i\/web\/|i\/)?status(?:es)?\/(\d{1,25})(?:\/video\/(\d{1,2}))?/i);
     if (match) {
+      const explicitIdx = match[2] ? Math.max(1, Number(match[2])) : null;
       return {
         user: 'i',
         tweetId: match[1],
-        mediaIndex: match[2] ? Math.max(1, Number(match[2])) : 1,
-        canonicalUrl: `https://x.com/i/status/${match[1]}${match[2] ? `/video/${match[2]}` : ''}`,
+        mediaIndex: explicitIdx || 1,
+        playlistItem: explicitIdx,
+        canonicalUrl: `https://x.com/i/status/${match[1]}${explicitIdx ? `/video/${explicitIdx}` : ''}`,
       };
     }
     match = path.match(/^\/([A-Za-z0-9_]{1,25})\/status(?:es)?\/(\d{1,25})(?:\/video\/(\d{1,2}))?/i);
     if (match) {
+      const explicitIdx = match[3] ? Math.max(1, Number(match[3])) : null;
       return {
         user: match[1],
         tweetId: match[2],
-        mediaIndex: match[3] ? Math.max(1, Number(match[3])) : 1,
-        canonicalUrl: `https://x.com/${match[1]}/status/${match[2]}${match[3] ? `/video/${match[3]}` : ''}`,
+        mediaIndex: explicitIdx || 1,
+        playlistItem: explicitIdx,
+        canonicalUrl: `https://x.com/${match[1]}/status/${match[2]}${explicitIdx ? `/video/${explicitIdx}` : ''}`,
       };
     }
     return null;
@@ -497,16 +505,49 @@ export async function resolveTwitterViaFxApi(rawUrl) {
   const parsed = parseTwitterStatusUrl(rawUrl);
   if (!parsed) return null;
   const apiUrl = `https://api.fxtwitter.com/${encodeURIComponent(parsed.user)}/status/${parsed.tweetId}`;
-  const res = await fetch(apiUrl, {
-    headers: { Accept: 'application/json', 'User-Agent': 'Bmax-2.0-WhatsAppBot/3.2' },
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (res.status === 404) throw new Error('Esse post do X (Twitter) não foi encontrado ou foi apagado.');
-  if (res.status === 401 || res.status === 403) throw new Error('Esse post do X (Twitter) é privado ou exige login.');
-  if (!res.ok) throw new Error(`FxTwitter retornou HTTP ${res.status}.`);
-  const json = await res.json();
-  const tweet = json?.tweet || json?.status;
-  if (!tweet) throw new Error('Não consegui ler os dados desse post do X (Twitter).');
+  let fxErr = null;
+  let tweet = null;
+  try {
+    const res = await fetch(apiUrl, {
+      headers: { Accept: 'application/json', 'User-Agent': 'Bmax-2.0-WhatsAppBot/3.2' },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.status === 404) throw new Error('Esse post do X (Twitter) não foi encontrado ou foi apagado.');
+    if (res.status === 401 || res.status === 403) throw new Error('Esse post do X (Twitter) é privado ou exige login.');
+    if (!res.ok) throw new Error(`FxTwitter retornou HTTP ${res.status}.`);
+    const json = await res.json();
+    tweet = json?.tweet || json?.status || null;
+  } catch (err) {
+    fxErr = err;
+    if (/não foi encontrado|privado ou exige login/i.test(String(err?.message || ''))) throw err;
+  }
+
+  // Fallback secundário: api.vxtwitter.com caso api.fxtwitter.com esteja temporariamente indisponível
+  if (!tweet) {
+    try {
+      const vxUrl = `https://api.vxtwitter.com/${encodeURIComponent(parsed.user)}/status/${parsed.tweetId}`;
+      const vxRes = await fetch(vxUrl, {
+        headers: { Accept: 'application/json', 'User-Agent': 'Bmax-2.0-WhatsAppBot/3.2' },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (vxRes.ok) {
+        const vx = await vxRes.json();
+        const vxVideos = Array.isArray(vx?.media_extended)
+          ? vx.media_extended
+              .filter(m => m && (m.type === 'video' || m.type === 'gif'))
+              .map(m => ({ type: m.type, url: m.url, width: m.size?.width, height: m.size?.height, formats: [] }))
+          : [];
+        if (vxVideos.length) {
+          tweet = {
+            text: vx.text || '',
+            author: { name: vx.user_name || '', screen_name: vx.user_screen_name || '' },
+            media: { videos: vxVideos },
+          };
+        }
+      }
+    } catch {}
+  }
+  if (!tweet) throw fxErr || new Error('Não consegui ler os dados desse post do X (Twitter).');
 
   const extractVideos = node => {
     const media = node?.media;
@@ -687,7 +728,7 @@ export async function downloadPlatformVideo(rawUrl, options = {}) {
           maxBytes,
           cookiesFile,
           platformId: platform.id,
-          playlistItem: twitterMeta?.mediaIndex || null,
+          playlistItem: twitterMeta?.playlistItem || null,
           format: formatForHeight(height),
           timeout: options.timeout || 180_000,
           dir,
@@ -875,32 +916,38 @@ export async function downloadDirectMp4(input) {
 }
 
 export async function downloadAudio(rawUrl, options = {}) {
-  const extracted = extractUrl(rawUrl);
-  let platform = detectPlatform(extracted);
-  if (!extracted) {
+  const rawText = String(rawUrl || '').trim();
+  if (!rawText) {
     throw new Error(`Use ${options.prefix || '!'}musica <link ou nome> para baixar o áudio em MP3.`);
   }
+  const extracted = extractUrl(rawText);
+  let platform = extracted ? detectPlatform(extracted) : null;
 
-  // Se não for URL de plataforma, tenta busca por nome no YouTube (ytsearch1)
+  // Se não for URL, faz busca por nome no YouTube (ytsearch1)
   let target = extracted;
   let isSearch = false;
   let twitterMeta = null;
-  try {
-    let u = new URL(extracted);
-    if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('bad');
-    if (u.username || u.password) throw new Error('bad');
-    if (platform?.id === 'twitter' && /(^|\.)t\.co$/i.test(u.hostname)) {
-      const resolved = await resolveShortLink(extracted).catch(() => extracted);
-      u = new URL(resolved);
-      platform = detectPlatform(resolved) || platform;
+  if (extracted) {
+    try {
+      let u = new URL(extracted);
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('bad');
+      if (u.username || u.password) throw new Error('bad');
+      if (platform?.id === 'twitter' && /(^|\.)t\.co$/i.test(u.hostname)) {
+        const resolved = await resolveShortLink(extracted).catch(() => extracted);
+        u = new URL(resolved);
+        platform = detectPlatform(resolved) || platform;
+      }
+      if (platform) u = normalizePlatformUrl(u.toString());
+      if (u.protocol !== 'https:') throw new Error('bad');
+      target = u.toString();
+      if (platform?.id === 'twitter') twitterMeta = parseTwitterStatusUrl(target);
+    } catch {
+      isSearch = true;
+      target = `ytsearch1:${rawText.slice(0, 120)}`;
     }
-    if (platform) u = normalizePlatformUrl(u.toString());
-    if (u.protocol !== 'https:') throw new Error('bad');
-    target = u.toString();
-    if (platform?.id === 'twitter') twitterMeta = parseTwitterStatusUrl(target);
-  } catch {
+  } else {
     isSearch = true;
-    target = `ytsearch1:${String(rawUrl || '').trim().slice(0, 120)}`;
+    target = `ytsearch1:${rawText.slice(0, 120)}`;
   }
 
   const dir = await mkdtemp(join(tmpdir(), 'bmax-audio-'));
@@ -920,7 +967,7 @@ export async function downloadAudio(rawUrl, options = {}) {
         maxBytes,
         cookiesFile,
         platformId: platform?.id || (isSearch ? 'youtube' : null),
-        playlistItem: twitterMeta?.mediaIndex || null,
+        playlistItem: twitterMeta?.playlistItem || null,
         audioOnly: true,
         timeout: options.timeout || 120_000,
         dir,
