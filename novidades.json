@@ -1,17 +1,17 @@
 {
-  "version": "3.1.7",
-  "previousVersion": "3.1.6",
+  "version": "3.1.8",
+  "previousVersion": "3.1.7",
   "releasedAt": "2026-12-16",
   "repo": "andreiby1245-del/attbot",
   "branch": "main",
-  "title": "Bmax 2.0 v3.1.7 — Login no YouTube com redirecionamento e retorno conectado",
-  "summary": "Fluxo completo na aba Login YouTube: abre youtube.com/login, você entra com sua conta e volta para o painel clicando em 'Estou logado — Conectar' para importar sua sessão do navegador e baixar vídeos com login/+18.",
+  "title": "Bmax 2.0 v3.1.8 — Corrigido erro #7271 (cookie database do Chrome)",
+  "summary": "Correção definitiva do erro 'Could not copy Chrome cookie database' (#7271): o bot não tenta mais ler o banco travado do Chrome nos downloads, cookies.txt fica em formato Netscape oficial (com cabeçalho e #HttpOnly_) e a aba Login YouTube tem os caminhos que funcionam de verdade.",
   "highlights": [
-    "🔑 Botão 'Ir para o YouTube fazer login' abre o login oficial em nova aba; ao voltar ao painel o status atualiza automaticamente.",
-    "🔄 'Estou logado — Conectar': importa seus cookies do Chrome, Edge, Firefox ou Brave via yt-dlp e deixa tudo pronto (sessão do WhatsApp não muda).",
-    "🎬 Qualidade mostrada no download: legenda informa a resolução/fps/codecs e tamanho (ex.: 1080p · 60fps · H264/AAC · 45 MB).",
-    "⚡ Mais desempenho: download com 4 fragmentos simultâneos e maior qualidade sempre.",
-    "🔄 Auto-update pelo GitHub preservado (config.json com cookiesBrowser/cookies em dados/ são protegidos)."
+    "🛠️ Erro #7271 corrigido: quando o Chrome bloqueia os cookies, o bot não fica preso no modo 'ler direto do Chrome' que causava o erro em todo download.",
+    "🍪 cookies.txt 100% compatível com yt-dlp: formato Netscape oficial com cabeçalho e preservação de cookies HttpOnly_ (essenciais para login no YouTube).",
+    "✨ Aba Login YouTube clara: Método 1 recomendado (Get cookies.txt LOCALLY — funciona com Chrome 127+ mesmo com o navegador aberto), Método 2 via Firefox (funciona aberto) e opção 'Fechar navegador e importar'.",
+    "🎬 Downloads sempre na melhor qualidade e legenda mostrando a qualidade baixada (ex.: 1080p · 60fps · codecs · MB).",
+    "🔄 Auto-update pelo GitHub preservado (sessão do WhatsApp, cookies.txt e config.json protegidos)."
   ],
   "newCommands": [
     "!musica",

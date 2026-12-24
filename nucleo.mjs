@@ -484,17 +484,22 @@ if (process.argv.includes('--console')) {
         return;
       }
       const readCookieStatus = async () => {
-        const { readFile: rf, stat: st } = await import('node:fs/promises');
+        const { readFile: rf, stat: st, writeFile: wfile } = await import('node:fs/promises');
+        const { normalizeNetscapeCookies } = await import('./download.mjs');
         const cfg = await loadConfig().catch(() => lastGoodConfig);
         const browser = cfg.settings?.cookiesBrowser || '';
         const cookiesPath = join(dataDir, 'cookies.txt');
         let connected = false, count = 0, domains = [], updatedAt = null;
         try {
           const raw = await rf(cookiesPath, 'utf8');
-          const lines = raw.split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith('#'));
-          count = lines.length;
-          domains = [...new Set(lines.map(s => s.split(/\s+/)[0]).filter(Boolean))].slice(0, 8);
+          const norm = normalizeNetscapeCookies(raw);
+          count = norm.count;
+          domains = norm.domains.slice(0, 8);
           connected = count > 0;
+          // Auto-corrige cookies.txt antigos (sem cabeçalho Netscape ou com espaços)
+          if (count > 0 && raw !== norm.content) {
+            await wfile(cookiesPath, norm.content, 'utf8').catch(() => {});
+          }
           const info = await st(cookiesPath).catch(() => null);
           updatedAt = info?.mtime ? new Date(info.mtime).toISOString() : null;
         } catch {}
@@ -509,34 +514,56 @@ if (process.argv.includes('--console')) {
         if (!isLocalOrigin()) { sendJson(403, { error: 'Origem não permitida.' }); return; }
         const body = await readJsonBody();
         const cookiesPath = join(dataDir, 'cookies.txt');
-        const { mkdir: mk, writeFile: wf, rm: rmf, readFile: rf2 } = await import('node:fs/promises');
+        const { mkdir: mk, writeFile: wf, rm: rmf } = await import('node:fs/promises');
+        const { normalizeNetscapeCookies, ytDlpPath } = await import('./download.mjs');
+        const saveCookiesFile = async (txt) => {
+          const norm = normalizeNetscapeCookies(txt);
+          if (norm.count < 1) throw new Error('Não achei cookies válidos no texto colado. Cole o cookies.txt inteiro (incluindo linhas #HttpOnly_).');
+          await mk(dataDir, { recursive: true });
+          await wf(cookiesPath, norm.content, 'utf8');
+          return norm;
+        };
+
         if (body.action === 'save') {
           const txt = String(body.cookies || '').trim();
           if (!txt) throw new Error('Cole o conteúdo do cookies.txt.');
-          const lines = txt.split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith('#'));
-          if (lines.length < 1) throw new Error('Nenhum cookie válido encontrado. Exporte no formato Netscape (Get cookies.txt).');
-          await mk(dataDir, { recursive: true });
-          await wf(cookiesPath, txt.endsWith('\n') ? txt : txt + '\n', 'utf8');
+          const norm = await saveCookiesFile(txt);
           const cfg = await loadConfig();
-          cfg.settings.cookiesBrowser = '';
+          cfg.settings.cookiesBrowser = ''; // usa cookies.txt local — nunca trava o Chrome!
           await saveConfig(cfg);
-          pushLog({ level: 'OK', text: `Conta conectada para downloads: ${lines.length} cookies salvos em dados/cookies.txt.` });
+          pushLog({ level: 'OK', text: `Login conectado: ${norm.count} cookies salvos e formatados em dados/cookies.txt.` });
           sendJson(200, await readCookieStatus());
           return;
         }
+
         if (body.action === 'connect-browser') {
-          const rawB = String(body.browser || '').trim().toLowerCase();
+          const { execFile } = await import('node:child_process');
+          const rawB = String(body.browser || 'firefox').trim().toLowerCase();
           const [bName] = rawB.split(':');
           if (!['chrome','chromium','edge','firefox','brave','opera','vivaldi'].includes(bName)) {
             throw new Error('Escolha um navegador válido (Chrome, Edge, Firefox, Brave...).');
           }
-          const { execFile } = await import('node:child_process');
-          const { ytDlpPath } = await import('./download.mjs');
           await mk(dataDir, { recursive: true });
+
+          // Só fecha o navegador se o usuário clicou explicitamente em "Fechar navegador e conectar"
+          if (body.closeFirst === true) {
+            const procName = bName === 'chrome' || bName === 'chromium' ? 'chrome' : bName === 'edge' ? 'msedge' : bName;
+            pushLog({ level: 'WARN', text: `Fechando ${procName} para liberar a base de cookies (pedido do usuário)...` });
+            await new Promise(resolve => {
+              if (process.platform === 'win32') {
+                execFile('taskkill', ['/IM', `${procName}.exe`, '/F'], { timeout: 8000, windowsHide: true }, () => resolve());
+              } else if (process.platform === 'darwin') {
+                execFile('pkill', ['-x', procName], { timeout: 5000 }, () => resolve());
+              } else {
+                execFile('pkill', ['-x', procName], { timeout: 5000 }, () => resolve());
+              }
+            });
+            await new Promise(r => setTimeout(r, 2000)); // espera soltar a trava do banco
+          }
+
           const tmpOut = join(dataDir, 'cookies-export-tmp.txt');
           await rmf(tmpOut, { force: true }).catch(() => {});
           const bin = ytDlpPath();
-          // Exporta os cookies do navegador para dados/cookies.txt com UMA execução do yt-dlp
           const runRes = await new Promise(resolve => {
             execFile(bin, [
               '--cookies-from-browser', bName,
@@ -545,41 +572,52 @@ if (process.argv.includes('--console')) {
               '--socket-timeout', '12',
               'https://www.youtube.com/watch?v=jNQXAC9IVRw',
             ], { timeout: 60_000, windowsHide: true, maxBuffer: 2 * 1024 * 1024 }, (error, stdout, stderr) => {
-              resolve({ ok: !error, stderr: String(stderr || '') });
+              resolve({ ok: !error, stderr: String(stderr || ''), error: String(error?.message || '') });
             });
           });
-          let exportedOk = false;
+
+          let exported = false;
+          let normCount = 0;
           if (runRes.ok) {
-            const text = await rf2(tmpOut, 'utf8').catch(() => '');
-            if (text && text.split(/\r?\n/).some(l => l.trim() && !l.startsWith('#'))) {
-              await wf(cookiesPath, text.endsWith('\n') ? text : text + '\n', 'utf8');
-              exportedOk = true;
-            }
+            try {
+              const fs = await import('node:fs/promises');
+              const text = await fs.readFile(tmpOut, 'utf8');
+              const norm = await saveCookiesFile(text);
+              normCount = norm.count;
+              exported = normCount > 0;
+            } catch {}
           }
           await rmf(tmpOut, { force: true }).catch(() => {});
 
-          // Salva a preferência no config.json (preservado nas atualizações!)
+          // Limpa cookiesBrowser do config para NUNCA tentar ler banco travado nos downloads!
           const cfg = await loadConfig();
-          if (exportedOk) {
-            cfg.settings.cookiesBrowser = ''; // já temos cookies.txt salvo
-          } else {
-            cfg.settings.cookiesBrowser = rawB; // usa direto do navegador nos downloads
-          }
+          cfg.settings.cookiesBrowser = '';
           await saveConfig(cfg);
-          pushLog({ level: exportedOk ? 'OK' : 'INFO', text: exportedOk
-            ? `Login do ${bName} importado do navegador e salvo em dados/cookies.txt!`
-            : `Modo navegador ativo (${bName}): o bot usará os cookies diretamente do navegador nos downloads.` });
 
-          const status = await readCookieStatus();
-          if (!exportedOk) status.cookies.path = `Navegador (${rawB})`;
+          if (!exported) {
+            const isLock = /cookie database|7271/i.test(runRes.stderr);
+            pushLog({ level: 'WARN', text: `Não foi possível ler cookies do ${bName} automaticamente (${isLock ? 'banco bloqueado/criptografado' : 'falha na leitura'}).` });
+            throw new Error(
+              bName === 'firefox'
+                ? 'Não achei cookies do YouTube no Firefox. Faça login no youtube.com usando o Firefox e tente de novo (ou use a opção de colar cookies.txt).'
+                : (isLock
+                  ? `Chrome/Edge/Brave bloqueou o banco de cookies (#7271) e o Chrome moderno criptografa com App-Bound.\n` +
+                    `Use uma destas 2 opções que funcionam de verdade:\n` +
+                    `1) Clique em *Fechar Chrome e tentar de novo* (fecha as abas do Chrome e tenta copiar antes do lock), OU\n` +
+                    `2) *100% recomendado no Chrome*: instale a extensão "Get cookies.txt LOCALLY", clique nela no YouTube → copie → cole em "Colar cookies.txt" abaixo. Nunca trava!`
+                  : `Não consegui ler os cookies do ${bName} direto do navegador. No Chrome moderno isso é normal (criptografia App-Bound).\n` +
+                    `Cole o cookies.txt da extensão "Get cookies.txt LOCALLY" em "Colar cookies.txt" abaixo — funciona na hora.`)
+            );
+          }
+
+          pushLog({ level: 'OK', text: `Login do ${bName} importado com sucesso (${normCount} cookies salvos em dados/cookies.txt)!` });
           sendJson(200, {
-            cookies: status.cookies,
-            message: exportedOk
-              ? 'Login importado com sucesso! Pode usar !b para baixar vídeos com login/+18.'
-              : `Modo navegador (${rawB}) ativado: cookies serão lidos direto do navegador. Se falhar, feche o navegador um instante e tente conectar de novo (ou use o cookies.txt abaixo).`,
+            cookies: (await readCookieStatus()).cookies,
+            message: `Conta conectada! ${normCount} cookies salvos. Pode usar !b no WhatsApp com vídeos de login/+18.`,
           });
           return;
         }
+
         if (body.action === 'clear') {
           await rmf(cookiesPath, { force: true }).catch(() => {});
           const cfg = await loadConfig();
@@ -590,8 +628,8 @@ if (process.argv.includes('--console')) {
           return;
         }
         if (body.action === 'test') {
-          const exists = await rf2(cookiesPath, 'utf8').then(() => true, () => false);
-          sendJson(200, { message: exists ? 'Cookies presentes. Faça um !b com o link para testar.' : 'Nenhum cookie conectado ainda. Cole o cookies.txt e clique em Conectar.' });
+          const exists = await readCookieStatus();
+          sendJson(200, { message: exists.cookies.connected ? `Conta conectada (${exists.cookies.count} cookies). Mande !b com um link para testar.` : 'Nenhum cookie conectado ainda. Use Login YouTube para conectar.' });
           return;
         }
         throw new Error('Ação de cookies inválida.');

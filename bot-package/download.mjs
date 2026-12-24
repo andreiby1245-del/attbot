@@ -104,6 +104,41 @@ export function resolveCookiesBrowser(options = {}) {
   return ALLOWED_BROWSERS.has(name) ? raw : null;
 }
 
+export function isCookieLockError(text) {
+  return /could not copy.*cookie database|cookie database|issues\/7271/i.test(String(text || ''));
+}
+
+export function isCookieDecryptError(text) {
+  return /failed to decrypt|could not decrypt|decryption failed|app-bound/i.test(String(text || ''));
+}
+
+/** Converte qualquer cookies.txt (espaços/tabs) para Netscape válido, preservando #HttpOnly_. */
+export function normalizeNetscapeCookies(rawText) {
+  const raw = String(rawText || '').replace(/\r\n?/g, '\n');
+  const outLines = [];
+  const domains = new Set();
+  for (const rawLine of raw.split('\n')) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const isHttpOnly = line.startsWith('#HttpOnly_');
+    if (line.startsWith('#') && !isHttpOnly) continue; // comentário normal
+    const parts = line.includes('\t') ? line.split('\t') : line.split(/\s+/);
+    if (parts.length < 6) continue;
+    // Netscape: domain  include  path  secure  expires  name  value
+    const domain = parts[0];
+    const include = parts[1];
+    const path = parts[2] || '/';
+    const secure = (parts[3] || 'FALSE').toUpperCase();
+    const expires = parts[4] || '0';
+    const name = parts[5];
+    const value = parts.slice(6).join(' ') || '';
+    outLines.push([domain, include || 'FALSE', path, secure, expires, name, value].join('\t'));
+    domains.add(domain.replace(/^#HttpOnly_/i, ''));
+  }
+  const content = '# Netscape HTTP Cookie File\n' + outLines.join('\n') + (outLines.length ? '\n' : '');
+  return { content, count: outLines.length, domains: [...domains] };
+}
+
 function buildYtDlpArgs({ url, outTemplate, maxBytes, cookiesFile, cookiesBrowser = null, playerClient = null, format = null, audioOnly = false }) {
   const args = [
     '--no-playlist',
@@ -137,10 +172,10 @@ function buildYtDlpArgs({ url, outTemplate, maxBytes, cookiesFile, cookiesBrowse
   }
   // cookies: yt-dlp ignora clientes android/ios quando há cookies — não forçar player_client nesse caso
   const cb = resolveCookiesBrowser({ cookiesBrowser });
-  if (cb) {
-    args.push('--cookies-from-browser', cb);
-  } else if (cookiesFile && existsSync(/* turbopackIgnore: true */ cookiesFile)) {
+  if (cookiesFile && existsSync(/* turbopackIgnore: true */ cookiesFile)) {
     args.push('--cookies', cookiesFile);
+  } else if (cb) {
+    args.push('--cookies-from-browser', cb);
   } else if (playerClient) {
     args.push('--extractor-args', `youtube:player_client=${playerClient}`);
   }
@@ -150,32 +185,68 @@ function buildYtDlpArgs({ url, outTemplate, maxBytes, cookiesFile, cookiesBrowse
   return args;
 }
 
-async function runYtDlpWithFallback({ url, outTemplate, maxBytes, cookiesFile, cookiesBrowser = null, audioOnly = false, timeout = 90_000, dir }) {
+async function runYtDlpWithFallback({ url, outTemplate, maxBytes, cookiesFile, cookiesBrowser = null, audioOnly = false, timeout = 120_000, dir }) {
   const clients = [null, 'android', 'ios', 'tv', 'web'];
+  const cleanDir = async () => {
+    try {
+      const files = await readdir(dir).catch(() => []);
+      for (const f of files) await rm(join(dir, f), { force: true }).catch(() => {});
+    } catch {}
+  };
+  // Se não passou cookiesFile explicitamente, tenta achar cookies.txt válido local para fallback
+  const fallbackCookies = resolveCookiesFile({}) || null;
+  const currentBrowser = resolveCookiesBrowser({ cookiesBrowser });
+  const cookieBrowserLockError = (txt) => isCookieLockError(txt) || isCookieDecryptError(txt);
+  let cookieLockSeen = false;
+
+  // Tentativa extra especial: se cookies do navegador falharem por trava (#7271), tenta cookies.txt ou modo anônimo
+  const queue = [];
+  if (cookiesFile && existsSync(/* turbopackIgnore: true */ cookiesFile)) {
+    queue.push({ kind: 'file', value: cookiesFile });
+  } else if (currentBrowser) {
+    queue.push({ kind: 'browser', value: currentBrowser });
+  }
+  if (fallbackCookies && !queue.some(q => q.kind === 'file' && q.value === fallbackCookies)) {
+    queue.push({ kind: 'file', value: fallbackCookies });
+  }
+  // Tenta clients sem cookies (ou com cookies.txt se anônimo falhou) para formatos
+  for (const c of clients) {
+    queue.push({ kind: 'client', value: c, withFile: (c === null && fallbackCookies) ? fallbackCookies : null });
+  }
+
   let lastError = null;
   let lastStderr = '';
-  for (let i = 0; i < clients.length; i++) {
-    const playerClient = clients[i];
-    // se já temos cookies, não forçar player_client (yt-dlp pula android/ios com cookies)
-    const cb = resolveCookiesBrowser({ cookiesBrowser });
-    const hasAuth = Boolean(cb || (cookiesFile && existsSync(/* turbopackIgnore: true */ cookiesFile)));
-    const effectiveClient = hasAuth ? null : playerClient;
-    const args = buildYtDlpArgs({ url, outTemplate, maxBytes, cookiesFile, cookiesBrowser: cb, playerClient: effectiveClient, audioOnly });
+  for (let i = 0; i < queue.length; i++) {
+    const item = queue[i];
+    const useFile = item.kind === 'file' ? item.value : item.kind === 'client' ? item.withFile : null;
+    const useBrowser = item.kind === 'browser' ? item.value : null;
+    const clientArg = useBrowser || useFile ? null : item.value;
+    const args = buildYtDlpArgs({ url, outTemplate, maxBytes, cookiesFile: useFile, cookiesBrowser: useBrowser, playerClient: clientArg, audioOnly });
     const { code, stderr, stdout } = await runYtDlp(args, timeout, { directory: dir, maxBytes });
-    if (code === 0) return { code, stderr, stdout, playerClient: effectiveClient };
+    if (code === 0) return { code, stderr, stdout, playerClient: clientArg, usedCookies: useBrowser || useFile };
     lastStderr = stderr || stdout || '';
     lastError = new Error(friendlyYtError(lastStderr, 'YouTube'));
-    // se o erro não é de formato/bot, não adianta trocar de cliente
-    if (!/format is not available|no video formats|requested format|bot|sign in|login|403|forbidden|blocked|only images|no supported javascript/i.test(lastStderr)) {
-      break;
+
+    // Se cookies do navegador travaram (#7271), pula qualquer outra tentativa com navegador
+    if (useBrowser && cookieBrowserLockError(lastStderr)) {
+      cookieLockSeen = true;
+      await cleanDir();
+      continue;
     }
-    if (i < clients.length - 1) {
-      // limpa arquivos parciais antes de tentar outro cliente
-      try {
-        const files = await readdir(dir).catch(() => []);
-        for (const f of files) await rm(join(dir, f), { force: true }).catch(() => {});
-      } catch {}
+    // Cookies inválidos/expirados: também avança para tentativa sem cookies em vez de insistir neles
+    if (useFile && /does not look like a Netscape format cookies file|Invalid cookie file|cookie file.*(invalid|corrupt)/i.test(lastStderr)) {
+      await cleanDir();
+      continue;
     }
+    // Se não é erro de formato/login/bot, não adianta trocar de cliente
+    if (!/format is not available|no video formats|requested format|bot|sign in|login|cookies|403|forbidden|blocked|only images|no supported javascript|age-restricted/i.test(lastStderr)) {
+      // só continua se ainda tem itens na fila úteis
+      if (i + 1 >= queue.length) break;
+    }
+    await cleanDir();
+  }
+  if (cookieLockSeen) {
+    throw new Error(friendlyYtError('ERROR: Could not copy Chrome cookie database #7271', 'YouTube'));
   }
   throw lastError || new Error('Não consegui baixar esse vídeo. Tente outro link público.');
 }
@@ -234,7 +305,22 @@ function runYtDlp(args, timeout = 90_000, guard = null) {
 
 function friendlyYtError(stderr, platform) {
   const text = String(stderr || '');
-  if (/sign in|login|cookies|not a bot|empty media|not granting access|private|age-restricted|login required/i.test(text)) {
+  if (isCookieLockError(text)) {
+    return (
+      `O navegador (Chrome/Edge/Brave) bloqueou o arquivo de cookies (erro #7271 do yt-dlp).\n` +
+      'No Windows, Chrome mantém a base de cookies trancada enquanto está aberto (mesmo só com ícone perto do relógio) e usa criptografia App-Bound.\n' +
+      'Como resolver no painel do bot (127.0.0.1:3001) → aba *Login YouTube*:\n' +
+      '• Use o botão *Importar do Firefox* (funciona com ele aberto), OU\n' +
+      '• No Chrome: instale a extensão *Get cookies.txt LOCALLY*, copie os cookies no YouTube e cole em *Colar cookies.txt* (funciona 100% com Chrome moderno).'
+    );
+  }
+  if (isCookieDecryptError(text)) {
+    return (
+      `Não consegui ler os cookies do Chrome porque ele criptografa (Chrome 127+ App-Bound Encryption).\n` +
+      'Solução rápida: na aba *Login YouTube* do painel, cole o cookies.txt da extensão *Get cookies.txt LOCALLY* ou use Firefox.'
+    );
+  }
+  if (/sign in|login|not a bot|empty media|not granting access|private|age-restricted|login required/i.test(text)) {
     return (
       `O ${platform || 'site'} pediu login/cookies para esse vídeo.\n` +
       'Tente um vídeo *público* (Reels/TikTok/Shorts abertos) ou, se for seu, exporte os cookies do navegador.\n' +
@@ -294,7 +380,7 @@ export async function downloadPlatformVideo(rawUrl, options = {}) {
 
   try {
     const cookiesBrowser = resolveCookiesBrowser(options);
-    const cookiesFile = cookiesBrowser ? null : resolveCookiesFile(options);
+    const cookiesFile = resolveCookiesFile(options);
 
     if (options.runImpl) {
       const args = buildYtDlpArgs({ url: url.toString(), outTemplate, maxBytes, cookiesFile, cookiesBrowser, playerClient: null });
@@ -500,7 +586,7 @@ export async function downloadAudio(rawUrl, options = {}) {
 
   try {
     const cookiesBrowser = resolveCookiesBrowser(options);
-    const cookiesFile = cookiesBrowser ? null : resolveCookiesFile(options);
+    const cookiesFile = resolveCookiesFile(options);
     const { stderr, stdout } = await runYtDlpWithFallback({
       url: target,
       outTemplate,
