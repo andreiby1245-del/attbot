@@ -335,7 +335,7 @@ export function GithubSyncView({
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
               <p className="text-xs font-semibold text-slate-800">Caminho A · Importar direto pelo painel do PC</p>
               <p className="mt-0.5 text-[11.5px] text-slate-500">
-                Em <code className="font-mono">http://127.0.0.1:3001</code> → Atualizações → Painel online, cole a URL abaixo:
+                Em <code className="font-mono">http://localhost:3001</code> → Atualizações → Painel online, cole a URL abaixo:
               </p>
               <div className="mt-2 flex items-center gap-2">
                 <input

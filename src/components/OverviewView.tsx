@@ -121,7 +121,7 @@ export function OverviewView({
             </Badge>
           </div>
           <p className="mt-2 flex items-center justify-between text-xs text-slate-500">
-            <span>baileys 7.2.2 · sharp 0.35.6</span>
+            <span>baileys 7.3.0 · sharp 0.35.6</span>
             <ArrowRight className="h-3.5 w-3.5 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-emerald-700" />
           </p>
         </button>

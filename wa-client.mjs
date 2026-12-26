@@ -33,11 +33,7 @@ import {
   formatClock,
   extractVideoFrame,
 } from './media.mjs';
-import {
-  downloadVideo, downloadAudio, isPlatformUrl, detectPlatform, resolveCookiesFile, extractUrl,
-  scrubPrivate, DOWNLOAD_FAIL_PUBLIC, classifyDownloadFailure, testYoutubeAccess,
-} from './download.mjs';
-import { canOpenBrowser, importCookiesText, readCookiesStatus } from './youtube-login.mjs';
+import { downloadVideo, downloadAudio, isPlatformUrl, detectPlatform, resolveCookiesFile, extractUrl } from './download.mjs';
 import { installSoundStickerCodec, buildSoundStickerEnvelope } from './sound-sticker.mjs';
 import { runAiAssistant, detectIntent, summarizeForWhatsApp, buildResearchQuery, matchCustomCommand, stickerCaptionFromRequest } from './ai.mjs';
 import { forwardToChannels } from './channel.mjs';
@@ -54,6 +50,7 @@ import { performance } from 'node:perf_hooks';
 import { createMemeCatalog } from './memes.mjs';
 import { createAiMemory, parseMemoryCommand, buildProfilePrompt, PROFILE_SYSTEM } from './memory.mjs';
 import { resolveIntervals, resolvePoints, resolveLimits } from './defaults.mjs';
+import { DOWNLOAD_ADMIN_MESSAGE, redactNetworkInfo, sanitizePublicMessage, safeErrorDetail } from './privacy.mjs';
 
 installSoundStickerCodec(proto);
 
@@ -76,6 +73,11 @@ const FEATURES = {
   fsw: { module: 'multimedia', aliases: ['fsw', 'somde', 'memede'] },
   a: { module: 'multimedia', aliases: ['a', 'animar'] },
   b: { module: 'download', aliases: ['b', 'baixar'] },
+  yt: { module: 'download', aliases: ['yt', 'youtube', 'shorts'] },
+  ig: { module: 'download', aliases: ['ig', 'instagram', 'reels'] },
+  ttk: { module: 'download', aliases: ['ttk', 'tiktok', 'tt'] },
+  x: { module: 'download', aliases: ['x', 'twitter'] },
+  fb: { module: 'download', aliases: ['fb', 'facebook'] },
   p: { module: 'search', aliases: ['p', 'pesquisar'] },
   ia: { module: 'ai', aliases: ['ia', 'ai', 'chat'] },
   rank: { module: 'games', aliases: ['rank', 'ranking', 'top'] },
@@ -93,7 +95,7 @@ const FEATURES = {
   fqc: { module: 'multimedia', aliases: ['fqc', 'qc', 'citacao'] },
   fmeme: { module: 'multimedia', aliases: ['fmeme', 'meme'] },
   toimg: { module: 'multimedia', aliases: ['toimg', 'parafoto', 'img'] },
-  tempos: { module: 'utilities', aliases: ['tempos', 'latencia'] },
+  tempos: { module: 'utilities', aliases: ['tempos', 'tempo', 'latencia'] },
   novidades: { module: 'core', aliases: ['novidades', 'changelog', 'att'] },
   status: { module: 'utilities', aliases: ['status', 'info', 'diag'] },
   atualizar: { module: 'core', aliases: ['atualizar', 'update'] },
@@ -116,21 +118,7 @@ const FEATURES = {
   musica: { module: 'download', aliases: ['musica', 'music', 'song', 'mp3', 'play'] },
   revelar: { module: 'utilities', aliases: ['revelar', 'viewonce', 'vo', 'abrir'] },
   linkgrupo: { module: 'utilities', aliases: ['linkgrupo', 'link', 'convite'] },
-  // v3.3.0
-  youtube: { module: 'download', aliases: ['youtube', 'yt', 'loginyoutube', 'conectaryoutube'] },
-  admin: { module: 'core', aliases: ['admin', 'adm', 'suporte', 'administrador'] },
-  ppt: { module: 'games', aliases: ['ppt', 'jokenpo'] },
-  ship: { module: 'games', aliases: ['ship', 'casal', 'par'] },
-  decide: { module: 'games', aliases: ['decide', 'decidir', 'escolhe'] },
-  frase: { module: 'utilities', aliases: ['frase', 'motivacao', 'pensamento'] },
-  piada: { module: 'utilities', aliases: ['piada', 'piadinha'] },
-  morse: { module: 'utilities', aliases: ['morse'] },
-  cep: { module: 'utilities', aliases: ['cep'] },
-  wiki: { module: 'search', aliases: ['wiki', 'wikipedia'] },
 };
-
-// Comandos do módulo "games" que NÃO são jogos de rodada (tratados no bloco de extras).
-const NON_ROUND_GAME_FEATURES = new Set(['sorteio', 'dado', 'moeda', 'level', 'ppt', 'ship', 'decide']);
 
 // Objetos sem protótipo: um comando chamado "constructor" não pode virar recurso por engano.
 const FEATURE_BY_ALIAS = Object.create(null);
@@ -203,7 +191,6 @@ export function extractIncomingPayload(rawMsg) {
     content.extendedTextMessage?.text ||
     content.imageMessage?.caption ||
     content.videoMessage?.caption ||
-    content.documentMessage?.caption ||
     ''
   ).trim();
 
@@ -254,7 +241,6 @@ export function createWhatsAppController({
   // Mensagens de grupo (boas-vindas, aviso de atualização). `null` desliga tudo (testes).
   groupAnnouncements = true,
   dataDir,
-  youtubeLogin = null,
 }) {
   let sock = null;
   let manualStop = false;
@@ -321,7 +307,8 @@ export function createWhatsAppController({
   };
 
   function emitLog(level, text) {
-    const entry = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, at: new Date().toISOString(), level, text };
+    const safeText = redactNetworkInfo(text).slice(0, 1000);
+    const entry = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, at: new Date().toISOString(), level, text: safeText };
     recentEvents.push(entry);
     if (recentEvents.length > 80) recentEvents.splice(0, recentEvents.length - 80);
     if (onLog) {
@@ -474,8 +461,12 @@ export function createWhatsAppController({
 
   async function sendSafe(activeSock, jid, content, quotedMsg) {
     if (content && typeof content.text === 'string') await humanPause(activeSock, jid);
+    const safeContent = content && typeof content === 'object' ? { ...content } : content;
+    // Última barreira: nenhuma resposta do WhatsApp carrega IP ou endereço interno.
+    if (safeContent && typeof safeContent.text === 'string') safeContent.text = redactNetworkInfo(safeContent.text);
+    if (safeContent && typeof safeContent.caption === 'string') safeContent.caption = redactNetworkInfo(safeContent.caption);
     const opts = quotedMsg ? { quoted: quotedMsg } : undefined;
-    const sent = await activeSock.sendMessage(jid, content, opts);
+    const sent = await activeSock.sendMessage(jid, safeContent, opts);
     if (sent?.key?.id) rememberSent(sent.key.id);
     return sent;
   }
@@ -921,62 +912,6 @@ export function createWhatsAppController({
     emitLog('BOT', `Memória da IA: ${command.kind}.`);
     notifyState();
     return true;
-  }
-
-  // ───────── v3.3.0 — falha de download: só o Administrador recebe o motivo, no privado ─────────
-  const adminNoticeAt = new Map();
-  async function notifyAdminDownloadFailure(activeSock, { jid, isGroup, command, error, sender }) {
-    try {
-      const config = await Promise.resolve(getConfig());
-      if (config.settings?.notifyAdminOnDownloadFail === false) return;
-      const info = classifyDownloadFailure(error?.message);
-      // No máximo um aviso por tipo de problema a cada 15 min (evita encher o privado).
-      if (Date.now() - (adminNoticeAt.get(info.kind) || 0) < 15 * 60_000) return;
-      adminNoticeAt.set(info.kind, Date.now());
-      const own = normalizeUserId(activeSock.user?.id);
-      if (!own) return;
-      const pfx = config.settings.prefix || '!';
-      const where = isGroup
-        ? await activeSock.groupMetadata(jid).then(meta => `grupo *${cleanName(meta?.subject, 'sem nome')}*`).catch(() => 'um grupo')
-        : 'conversa privada';
-      const detail = scrubPrivate(error?.message || '').replace(/\s+/g, ' ').slice(0, 200);
-      await sendSafe(activeSock, own, {
-        text:
-          `⚠️ *Um vídeo não baixou*\n` +
-          `• Pedido de *${sender?.name || 'alguém'}* (${pfx}${command}) em ${where}\n` +
-          `• Motivo provável: ${info.hint}\n` +
-          (detail ? `• Detalhe: _${detail}_\n` : '') +
-          `\n_Quem pediu só viu "fale com o Administrador". Este aviso é só para você._`,
-      });
-    } catch {}
-  }
-
-  // ───────── v3.3.0 — conexão fácil do YouTube pelo WhatsApp (!youtube) ─────────
-  let ytWatching = false;
-  async function watchYoutubeLogin(activeSock, jid, pfx) {
-    if (ytWatching || !youtubeLogin) return;
-    ytWatching = true;
-    const say = text => sendSafe(activeSock, jid, { text }).catch(() => {});
-    try {
-      const deadline = Date.now() + 6 * 60_000;
-      while (Date.now() < deadline) {
-        await new Promise(resolve => setTimeout(resolve, 3000));
-        const st = youtubeLogin.status();
-        if (st.site !== 'youtube') return;
-        if (st.phase === 'connected') {
-          await say('✅ *YouTube conectado!* Vou testar se está tudo certo…');
-          const test = await testYoutubeAccess({ cookiesFile: join(dataDir || join(process.cwd(), 'dados'), 'cookies.txt') });
-          await say(`${test.ok ? '🎉' : '⚠️'} ${test.message}${test.ok ? '' : `\nTente de novo com *${pfx}youtube conectar*.`}`);
-          emitLog(test.ok ? 'OK' : 'WARN', `YouTube conectado pelo WhatsApp — teste: ${test.ok ? 'ok' : 'falhou'}.`);
-          return;
-        }
-        if (st.phase === 'error') {
-          await say(`⚠️ ${scrubPrivate(st.message || 'O login não foi concluído.')}\nEnvie *${pfx}youtube conectar* para tentar de novo.`);
-          return;
-        }
-        if (st.phase === 'idle') return;
-      }
-    } catch {} finally { ytWatching = false; }
   }
 
   async function isGroupAdmin(activeSock, jid, userId) {
@@ -1753,7 +1688,7 @@ export function createWhatsAppController({
           return;
         }
 
-        if (featureModule === 'games' && !NON_ROUND_GAME_FEATURES.has(featureName)) {
+        if (featureModule === 'games') {
           await handleGameCommand(activeSock, jid, rawMsg, { featureName, parsed, config, sender, isGroup, gate });
           return;
         }
@@ -1844,12 +1779,29 @@ export function createWhatsAppController({
           return;
         }
 
-        if (featureName === 'b') {
+        if (['b', 'yt', 'ig', 'ttk', 'x', 'fb'].includes(featureName)) {
           const quotedMsg = extractMessageContent(rawMsg?.message)?.extendedTextMessage?.contextInfo?.quotedMessage;
           const quotedText = quotedMsg?.conversation || quotedMsg?.extendedTextMessage?.text || quotedMsg?.imageMessage?.caption || quotedMsg?.videoMessage?.caption || '';
           const rawLinkSource = parsed.args?.trim() || quotedText.trim();
           const link = extractUrl(rawLinkSource);
+          const platform = link ? detectPlatform(link) : null;
+          const shortcut = {
+            yt: { id: 'youtube', label: 'YouTube' },
+            ig: { id: 'instagram', label: 'Instagram' },
+            ttk: { id: 'tiktok', label: 'TikTok' },
+            x: { id: 'twitter', label: 'X (Twitter)' },
+            fb: { id: 'facebook', label: 'Facebook' },
+          }[featureName] || null;
           if (!link) {
+            if (shortcut) {
+              await sendSafe(activeSock, jid, {
+                text:
+                  `📥 *Download de ${shortcut.label}*\n\n` +
+                  `Envie ou responda a um link com *${config.settings.prefix}${parsed.name} <link>*.\n` +
+                  `Ex.: *${config.settings.prefix}${parsed.name} https://...*`,
+              }, rawMsg);
+              return;
+            }
             const hasCookies = Boolean(resolveCookiesFile({ cookiesFile: config.settings.cookiesFile || process.env.YT_DLP_COOKIES }));
             await sendSafe(activeSock, jid, {
               text:
@@ -1859,14 +1811,22 @@ export function createWhatsAppController({
                 `${config.settings.prefix}b https://www.instagram.com/reel/...\n` +
                 `${config.settings.prefix}b https://www.tiktok.com/@user/video/...\n` +
                 `${config.settings.prefix}b https://youtube.com/shorts/...\n\n` +
-                `Sempre na melhor qualidade disponível, em vídeo MP4 direto no WhatsApp.\n` +
+                `Sempre na melhor qualidade disponível. Vídeos grandes são ajustados automaticamente para o WhatsApp.\n` +
                 `Também aceita link direto terminado em .mp4\n\n` +
-                (hasCookies ? `✅ Conta conectada (vídeos com login liberados).` : `💡 Algum vídeo não baixou? Fale com o *Administrador*.`),
+                `Atalhos: *${config.settings.prefix}yt* YouTube · *${config.settings.prefix}ig* Instagram · *${config.settings.prefix}ttk* TikTok · *${config.settings.prefix}x* X · *${config.settings.prefix}fb* Facebook\n\n` +
+                (hasCookies
+                  ? `✅ Conta conectada (login/+18 liberado).`
+                  : `💡 Para vídeos com login/+18, o dono conecta a conta no painel local do bot → *Login YouTube / X*.`),
+            }, rawMsg);
+            return;
+          }
+          if (shortcut && platform?.id !== shortcut.id) {
+            await sendSafe(activeSock, jid, {
+              text: `Use *${config.settings.prefix}${parsed.name}* com um link do *${shortcut.label}*.`,
             }, rawMsg);
             return;
           }
           if (!(await gate('download'))) return;
-          const platform = detectPlatform(link);
           await sendSafe(activeSock, jid, {
             text: platform
               ? `⏳ Baixando vídeo do *${platform.label}*… aguarde alguns segundos.`
@@ -1906,8 +1866,8 @@ export function createWhatsAppController({
             config,
             rawMsg,
             jid,
-            sendContent: async targetJid =>
-              activeSock.sendMessage(targetJid, { video: ready.buffer, mimetype: ready.mimetype, caption }),
+sendContent: async targetJid =>
+                activeSock.sendMessage(targetJid, { video: ready.buffer, mimetype: ready.mimetype, caption: redactNetworkInfo(caption) }),
           });
           return;
         }
@@ -2187,7 +2147,7 @@ export function createWhatsAppController({
       }
 
       // ───────── Novos comandos (hot-reload via extras.mjs) ─────────
-      if (['fcirc', 'fcheia', 'fqc', 'fmeme', 'toimg', 'tempos', 'todos', 'sorteio', 'enquete', 'dado', 'moeda', 'clima', 'cotacao', 'resumo', 'calc', 'traduz', 'senha', 'qrcode', 'lembrete', 'filtro', 'audio', 'level', 'musica', 'revelar', 'linkgrupo', 'youtube', 'admin', 'ppt', 'ship', 'decide', 'frase', 'piada', 'morse', 'cep', 'wiki'].includes(featureName)) {
+      if (['fcirc', 'fcheia', 'fqc', 'fmeme', 'toimg', 'tempos', 'todos', 'sorteio', 'enquete', 'dado', 'moeda', 'clima', 'cotacao', 'resumo', 'calc', 'traduz', 'senha', 'qrcode', 'lembrete', 'filtro', 'audio', 'level', 'musica', 'revelar', 'linkgrupo'].includes(featureName)) {
         const extras = await loadExtras();
         const cachedMedia = recentMediaByJid.get(jid);
         const mediaTarget = extracted.mediaTarget || (cachedMedia && Date.now() - cachedMedia.at < liveIntervals.mediaWindow * 1000 ? cachedMedia : null);
@@ -2482,119 +2442,6 @@ export function createWhatsAppController({
           notifyState();
           return;
         }
-        // ── v3.3.0: conexão fácil do YouTube (só o Administrador) ──
-        if (featureName === 'youtube') {
-          const say = async text => { await sendSafe(activeSock, jid, { text }, rawMsg); state.messagesHandled += 1; notifyState(); };
-          if (!sender.fromMe) { await say('🔒 Só o *Administrador* do bot pode conectar o YouTube.\nSe um vídeo não baixou, é só avisar ele.'); return; }
-          if (!youtubeLogin) { await say('A conexão do YouTube não está disponível agora.'); return; }
-          if (isGroup) { await say(`🔒 Por segurança, use *${pfx}youtube* no privado (na conversa com você mesmo), não em grupo.`); return; }
-          const cookiesDir = dataDir || join(process.cwd(), 'dados');
-          const content = extractMessageContent(rawMsg?.message);
-          const docNode = content?.documentMessage || (quotedMsg ? extractMessageContent(quotedMsg)?.documentMessage : null);
-          const testAndReport = async () => {
-            await say('🔎 Testando o YouTube com a conta conectada…');
-            const test = await testYoutubeAccess({ cookiesFile: join(dataDir || join(process.cwd(), 'dados'), 'cookies.txt') });
-            await say(`${test.ok ? '🎉' : '⚠️'} ${test.message}`);
-          };
-          if (docNode) {
-            const size = Number(docNode.fileLength?.toString?.() ?? docNode.fileLength ?? 0);
-            if (size > 3 * 1024 * 1024) { await say('⚠️ Esse arquivo é grande demais para ser um cookies.txt (máx. 3 MB).'); return; }
-            const target = content?.documentMessage
-              ? rawMsg
-              : { key: { remoteJid: jid, id: quotedCtx?.stanzaId || 'x', participant: quotedCtx?.participant }, message: quotedMsg };
-            const buf = await downloadMediaMessage(target, 'buffer', {}, { logger: silentLogger, reuploadRequest: activeSock.updateMediaMessage });
-            let info;
-            try { info = await importCookiesText(cookiesDir, buf.toString('utf8')); }
-            catch (error) { await say(`⚠️ ${scrubPrivate(error.message)}`); return; }
-            emitLog('OK', `Cookies recebidos pelo WhatsApp (${info.count} linhas).`);
-            if (!info.youtube) {
-              await say(`⚠️ Salvei ${info.count} cookies, mas não achei o login do YouTube neles.\nEntre na conta no navegador, exporte de novo com o site do YouTube aberto e reenvie.`);
-              return;
-            }
-            await say('✅ *Cookies do YouTube salvos!*');
-            await testAndReport();
-            return;
-          }
-          const sub = String(String(parsed.args || '').trim().toLowerCase().split(/\s+/)[0] || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-          const startConnect = async () => {
-            if (!canOpenBrowser()) { await say(extras.youtubeHelpText(pfx, { browser: false })); return; }
-            try { await youtubeLogin.start('youtube'); }
-            catch (error) { await say(`⚠️ ${scrubPrivate(error.message)}`); return; }
-            await say(
-              '🌐 *Abri o navegador no PC do bot.*\n\n' +
-              '1️⃣ Entre na sua conta Google.\n' +
-              '2️⃣ Pronto! Eu aviso aqui assim que conectar — não precisa copiar nada nem fechar a janela.\n\n' +
-              `_Você tem 5 minutos. Para cancelar: *${pfx}youtube cancelar*_`,
-            );
-            void watchYoutubeLogin(activeSock, jid, pfx);
-          };
-          const cookiesInfo = await readCookiesStatus(cookiesDir);
-          if (['conectar', 'entrar', 'login', 'reconectar', 'on'].includes(sub) || (!sub && !cookiesInfo.youtube)) { await startConnect(); return; }
-          if (['ajuda', 'help', '?'].includes(sub)) { await say(extras.youtubeHelpText(pfx, { browser: canOpenBrowser() })); return; }
-          if (['cancelar', 'cancela'].includes(sub)) { youtubeLogin.cancel(); await say('🛑 Login cancelado.'); return; }
-          if (['sair', 'desconectar', 'remover', 'off'].includes(sub)) {
-            await youtubeLogin.disconnect('youtube');
-            emitLog('WARN', 'Conta do YouTube desconectada pelo WhatsApp.');
-            await say('👋 YouTube desconectado. Para entrar de novo: *' + pfx + 'youtube conectar*');
-            return;
-          }
-          if (['testar', 'teste', 'test'].includes(sub)) {
-            if (!cookiesInfo.youtube) { await say(`❌ O YouTube ainda não está conectado. Envie *${pfx}youtube conectar*.`); return; }
-            await testAndReport();
-            return;
-          }
-          // status (padrão quando já conectado)
-          await say(
-            `▶️ *YouTube:* ${cookiesInfo.youtube ? '✅ conectado' : '❌ não conectado'}\n` +
-            `🐦 *X (Twitter):* ${cookiesInfo.twitter ? '✅ conectado' : '❌ não conectado'}\n\n` +
-            `• *${pfx}youtube testar* — confere se está funcionando\n` +
-            `• *${pfx}youtube conectar* — entrar de novo (se expirou)\n` +
-            `• *${pfx}youtube sair* — desconectar`,
-          );
-          return;
-        }
-        if (featureName === 'admin') {
-          await sendSafe(activeSock, jid, { text: extras.adminContactText({ phone: state.phone, botName: config.settings.name, author: config.settings.author, prefix: pfx }) }, rawMsg);
-          state.messagesHandled += 1;
-          return;
-        }
-        if (['ppt', 'decide', 'frase', 'piada', 'morse'].includes(featureName)) {
-          const out = extras.runTextCommand(featureName, parsed.args, { prefix: pfx });
-          if (out) { await sendSafe(activeSock, jid, { text: out.text }, rawMsg); state.messagesHandled += 1; }
-          return;
-        }
-        if (featureName === 'cep') {
-          await sendSafe(activeSock, jid, { text: await extras.fetchCepText(parsed.args, pfx) }, rawMsg);
-          state.messagesHandled += 1;
-          return;
-        }
-        if (featureName === 'wiki') {
-          if (!(await gate('search'))) return;
-          await working('composing');
-          await sendSafe(activeSock, jid, { text: await extras.fetchWikiText(parsed.args, pfx) }, rawMsg);
-          state.messagesHandled += 1;
-          return;
-        }
-        if (featureName === 'ship') {
-          const tagged = (quotedCtx?.mentionedJid || []).map(normalizeUserId).filter(Boolean);
-          const a0 = sender.id;
-          let a = a0;
-          let b = null;
-          if (tagged.length >= 2) [a, b] = tagged;
-          else if (tagged.length === 1) b = tagged[0];
-          else if (quotedCtx?.participant) b = normalizeUserId(quotedCtx.participant);
-          else if (isGroup) {
-            const meta = await activeSock.groupMetadata(jid).catch(() => null);
-            const pool = (meta?.participants || []).map(p => normalizeUserId(p.id)).filter(id => id && id !== a0);
-            if (pool.length) b = pool[Math.floor(Math.random() * pool.length)];
-          }
-          if (!b || b === a) { await sendSafe(activeSock, jid, { text: `💘 Marque alguém: *${pfx}ship @pessoa* (ou duas pessoas) para ver a compatibilidade.` }, rawMsg); return; }
-          const tag = id => '@' + id.split('@')[0];
-          await sendSafe(activeSock, jid, { text: extras.shipText(a, tag(a), b, tag(b)), mentions: [a, b] }, rawMsg);
-          state.messagesHandled += 1;
-          return;
-        }
-
         if (featureName === 'linkgrupo') {
           if (!isGroup) { await sendSafe(activeSock, jid, { text: 'Use este comando dentro de um grupo.' }, rawMsg); return; }
           try {
@@ -2624,17 +2471,21 @@ export function createWhatsAppController({
         notifyState();
       }
     } catch (error) {
-      let friendly;
-      if (['b', 'musica'].includes(featureName) && !error?.userFacing) {
-        // Download que falhou: quem pediu só vê "fale com o Administrador". O motivo vai para o log e para o privado do Administrador.
-        friendly = DOWNLOAD_FAIL_PUBLIC;
-        const detail = scrubPrivate(error?.message || 'erro desconhecido').replace(/\s+/g, ' ').slice(0, 260);
-        emitLog('WARN', `Falha no download (${classifyDownloadFailure(error?.message).kind}): ${detail}`);
-        void notifyAdminDownloadFailure(activeSock, { jid, isGroup: /@g\.us$/i.test(jid), command: featureName, error, sender });
-      } else {
-        friendly = scrubPrivate(error?.message || 'Não consegui concluir esse comando agora.').slice(0, 800);
-        emitLog('WARN', friendly);
+      const downloadNames = new Set([
+        'b', 'baixar', 'yt', 'youtube', 'shorts', 'ig', 'instagram', 'reels',
+        'ttk', 'tiktok', 'tt', 'x', 'twitter', 'fb', 'facebook',
+        'musica', 'music', 'song', 'mp3', 'play',
+      ]);
+      const isDownload = downloadNames.has(parsed?.name) || downloadNames.has(featureName);
+      if (isDownload) {
+        // O usuário recebe só a orientação. O motivo técnico fica no painel, sem IP.
+        emitLog('WARN', `Download não concluído (${parsed?.name || 'comando'}): ${safeErrorDetail(error)}`);
+        notifyState();
+        await sendSafe(activeSock, jid, { text: DOWNLOAD_ADMIN_MESSAGE }, rawMsg).catch(() => {});
+        return;
       }
+      const friendly = sanitizePublicMessage(error?.message, 'Não consegui concluir esse comando agora.');
+      emitLog('WARN', friendly);
       notifyState();
       await sendSafe(activeSock, jid, { text: friendly }, rawMsg).catch(() => {});
     }

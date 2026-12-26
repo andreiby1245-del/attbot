@@ -1,5 +1,6 @@
 export type NavTab =
   | "overview"
+  | "youtube"
   | "stickers"
   | "github"
   | "extensions"

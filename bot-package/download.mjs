@@ -6,10 +6,7 @@ import { join } from 'node:path';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import https from 'node:https';
-import { dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const moduleDir = dirname(fileURLToPath(import.meta.url));
+import { DOWNLOAD_ADMIN_MESSAGE, redactNetworkInfo } from './privacy.mjs';
 
 export const MAX_VIDEO_BYTES = 200 * 1024 * 1024; // melhor qualidade: até 200 MB (envia como documento se >16 MB)
 const MAX_PUBLIC_VIDEO = 50 * 1024 * 1024; // links .mp4 diretos continuam limitados por segurança
@@ -174,7 +171,6 @@ function resolveCookiesFile(options = {}) {
   // padrão no PC do bot: dados/cookies.txt (exportado do navegador ou login pelo painel)
   const home = process.env.HOME || process.env.USERPROFILE || '';
   const localCandidates = [
-    join(moduleDir, 'dados', 'cookies.txt'),
     join(process.cwd(), 'dados', 'cookies.txt'),
     join(process.cwd(), 'cookies.txt'),
     home ? join(home, '.config', 'yt-dlp', 'cookies.txt') : null,
@@ -344,7 +340,7 @@ function runYtDlp(args, timeout = 90_000, guard = null) {
       stop();
       reject(error.code === 'ENOENT'
         ? new Error('yt-dlp não encontrado. Windows: winget install yt-dlp.yt-dlp; Linux/macOS: pip install -U yt-dlp.')
-        : new Error('Falha ao executar yt-dlp: ' + (error.message || error)));
+        : new Error('Falha ao executar o yt-dlp.'));
     });
     child.once('close', code => {
       stop();
@@ -354,101 +350,9 @@ function runYtDlp(args, timeout = 90_000, guard = null) {
   });
 }
 
-/**
- * Remove de qualquer texto que vá para o WhatsApp dados da máquina do bot:
- * endereços de IP (v4/v6), localhost, portas e caminhos de pastas.
- */
-/** Erro de uso (link faltando/inválido): é mostrado a quem pediu, ao contrário das falhas internas. */
-export function inputError(message) {
-  const error = new Error(message);
-  error.userFacing = true;
-  return error;
-}
-
-export function scrubPrivate(input) {
-  return String(input ?? '')
-    .replace(/https?:\/\/(?:localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|\[[0-9a-f:]+\]|0\.0\.0\.0)(?::\d+)?[^\s]*/gi, '[oculto]')
-    .replace(/\b(?:localhost|0\.0\.0\.0)(?::\d+)?\b/gi, '[oculto]')
-    .replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?\b/g, '[oculto]')
-    .replace(/\b(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{1,4}\b/gi, '[oculto]')
-    .replace(/\b[A-Za-z]:\\[^\s]*/g, '[oculto]')
-    .replace(/(?:^|\s)\/(?:home|Users|root|tmp|var|etc)\/[^\s]*/g, ' [oculto]');
-}
-
-/** Mensagem única que as pessoas veem quando um download falha, qualquer que seja o motivo. */
-export const DOWNLOAD_FAIL_PUBLIC = '⚠️ Não consegui baixar esse vídeo agora.\nFale com o *Administrador* do bot.';
-
-/** Classifica o erro do yt-dlp para o aviso privado ao Administrador (sem IP, endereço ou caminho). */
-export function classifyDownloadFailure(message) {
-  const text = String(message || '');
-  if (/pediu login|sign in|login required|not a bot|cookies|private|protected|age-restricted|nsfw/i.test(text)) return { kind: 'login', hint: 'O site pediu login. Envie *!youtube* aqui para conectar a conta (é rápido).' };
-  if (/yt-dlp não encontrado|Falha ao executar yt-dlp/i.test(text)) return { kind: 'ytdlp', hint: 'O yt-dlp não está instalado ou não abre no PC do bot.' };
-  if (/ffmpeg/i.test(text)) return { kind: 'ffmpeg', hint: 'Falta o FFmpeg no PC do bot.' };
-  if (/formato|format|bloque|403|forbidden/i.test(text)) return { kind: 'blocked', hint: 'O site recusou o download. Atualize o yt-dlp e, se for o YouTube, reconecte a conta com *!youtube*.' };
-  if (/tempo limite|demorou/i.test(text)) return { kind: 'timeout', hint: 'O download passou do tempo limite (internet lenta ou vídeo muito grande).' };
-  if (/limite|MB|grande|excedeu/i.test(text)) return { kind: 'size', hint: 'O vídeo passou do limite de tamanho.' };
-  if (/não tem vídeo|nao tem video|apagado|não foi encontrado/i.test(text)) return { kind: 'novideo', hint: 'O post não tem vídeo ou foi apagado.' };
-  return { kind: 'other', hint: 'Falha não identificada. Veja o painel do bot (aba de logs).' };
-}
-
-function friendlyYtError(stderr, platform) {
-  const text = String(stderr || '');
-  const site = platform || 'site';
-  if (/cookie database|decrypt with DPAPI|app.bound/i.test(text)) {
-    return `Não consegui ler a sessão salva do navegador (${site}). Reconecte a conta com !youtube.`;
-  }
-  if (/no video could be found|does not contain any video|only photos|no media/i.test(text)) {
-    return `Esse post do ${site} não tem vídeo (só texto ou foto).`;
-  }
-  if (/sign in|login|cookies|not a bot|empty media|not granting access|private|protected|not authorized|age-restricted|nsfw|sensitive|login required/i.test(text)) {
-    return `O ${site} pediu login para esse vídeo. Conecte a conta do ${site} (comando !youtube ou painel → Login).`;
-  }
-  if (/requested format is not available|no video formats|format is not available|only images are available/i.test(text)) {
-    return `Não achei formato de vídeo disponível nesse link do ${site} (bloqueio temporário ou vídeo com login). Atualize o yt-dlp e reconecte a conta.`;
-  }
-  if (/unsupported url|is not a valid url|unable to extract/i.test(text)) {
-    return 'Esse link não parece ser de Instagram, TikTok, YouTube ou X (Twitter).';
-  }
-  if (/http error 403|forbidden|blocked/i.test(text)) {
-    return `O ${site} bloqueou o download agora.`;
-  }
-  if (/file is larger than max-filesize|filesize/i.test(text)) {
-    return 'Esse vídeo é grande demais mesmo na melhor qualidade (limite de segurança).';
-  }
-  if (/ffmpeg (is )?not (installed|found)/i.test(text)) {
-    return 'Falta o FFmpeg no PC do bot.';
-  }
-  const short = scrubPrivate(text.split('\n').filter(Boolean).slice(-3).join(' ')).slice(0, 220);
-  return short
-    ? `Não consegui baixar esse vídeo do ${site}. ${short}`
-    : `Não consegui baixar esse vídeo do ${site}.`;
-}
-
-/**
- * Testa se a conta conectada realmente libera o YouTube (usa um vídeo público curto).
- * Devolve { ok, message } — o texto nunca traz endereço, IP ou caminho.
- */
-export async function testYoutubeAccess({ cookiesFile = null, timeout = 45_000 } = {}) {
-  const file = cookiesFile || resolveCookiesFile({});
-  if (!file || !existsSync(file)) return { ok: false, message: 'Nenhuma conta conectada ainda.' };
-  const args = [
-    '--ignore-config', '--js-runtimes', `node:${process.execPath}`,
-    '--no-playlist', '--no-warnings', '--simulate', '--skip-download', '--socket-timeout', '12',
-    '--print', '%(title)s', '--cookies', file,
-    'https://www.youtube.com/watch?v=jNQXAC9IVRw',
-  ];
-  try {
-    let result = await runYtDlp(args, timeout);
-    if (result.code !== 0 && /no such option:? --js-runtimes/i.test(result.stderr)) {
-      result = await runYtDlp(args.filter((a, i) => a !== '--js-runtimes' && args[i - 1] !== '--js-runtimes'), timeout);
-    }
-    if (result.code === 0) return { ok: true, message: 'Conta funcionando: o YouTube liberou o vídeo de teste.' };
-    const out = result.stderr || result.stdout || '';
-    if (/sign in|login|not a bot|cookies/i.test(out)) return { ok: false, message: 'O YouTube recusou a sessão (expirada). Conecte a conta de novo.' };
-    return { ok: false, message: 'O teste falhou: ' + scrubPrivate(friendlyYtError(out, 'YouTube')).slice(0, 160) };
-  } catch (error) {
-    return { ok: false, message: scrubPrivate(error?.message || 'Não consegui rodar o teste.').slice(0, 160) };
-  }
+function friendlyYtError() {
+  // Falhas de download nunca expõem stderr, IP, host, cookies ou caminhos do PC.
+  return DOWNLOAD_ADMIN_MESSAGE;
 }
 
 // ───────── Resolução segura de links curtos t.co e fallback FxTwitter para X/Twitter ─────────
@@ -717,7 +621,7 @@ export async function downloadPlatformVideo(rawUrl, options = {}) {
   let targetRaw = extractUrl(rawUrl);
   let platform = detectPlatform(targetRaw);
   if (!platform) {
-    throw inputError(
+    throw new Error(
       'Envie um link de *Instagram Reels*, *TikTok*, *YouTube/Shorts* ou *X (Twitter)*.\n' +
       `Exemplo: ${options.prefix || '!'}b https://x.com/usuario/status/...`
     );
@@ -734,7 +638,7 @@ export async function downloadPlatformVideo(rawUrl, options = {}) {
 
   const url = normalizePlatformUrl(targetRaw);
   if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443')) {
-    throw inputError('Use um link HTTPS público da plataforma, sem credenciais ou porta alternativa.');
+    throw new Error('Use um link HTTPS público da plataforma, sem credenciais ou porta alternativa.');
   }
 
   const dir = await mkdtemp(join(tmpdir(), 'bmax-dl-'));
@@ -871,14 +775,14 @@ export function isPublicIPv4(address) {
 }
 
 function safeDownloadUrl(input) {
-  if (typeof input !== 'string' || input.length > 2048) throw inputError('Envie um link HTTPS público e direto para um arquivo MP4.');
+  if (typeof input !== 'string' || input.length > 2048) throw new Error('Envie um link HTTPS público e direto para um arquivo MP4.');
   let url;
-  try { url = new URL(input.trim()); } catch { throw inputError('Não reconheci o endereço. Envie um link HTTPS direto terminado em .mp4.'); }
+  try { url = new URL(input.trim()); } catch { throw new Error('Não reconheci o endereço. Envie um link HTTPS direto terminado em .mp4.'); }
   const host = url.hostname.toLowerCase().replace(/\.$/, '');
   if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443') || !host || /(?:^|\.)(?:localhost|local|internal|test|lan|home|invalid)$/.test(host) || host.endsWith('.localhost')) {
-    throw inputError('Por segurança, só aceito links HTTPS públicos, sem login embutido ou portas alternativas.');
+    throw new Error('Por segurança, só aceito links HTTPS públicos, sem login embutido ou portas alternativas.');
   }
-  if (isIP(host) === 6) throw inputError('Links IPv6 diretos não são aceitos. Use um domínio HTTPS público.');
+  if (isIP(host) === 6) throw new Error('Links IPv6 diretos não são aceitos. Use um domínio HTTPS público.');
   url.hash = '';
   return url;
 }
@@ -968,7 +872,7 @@ function requestMp4(url, address, redirects) {
 export async function downloadDirectMp4(input) {
   const url = safeDownloadUrl(input);
   if (!/\.mp4$/i.test(url.pathname)) {
-    throw inputError('Use um link direto terminado em .mp4, ou um link de Instagram, TikTok, YouTube ou X (Twitter) com o comando de download.');
+    throw new Error('Use um link direto terminado em .mp4, ou um link de Instagram, TikTok, YouTube ou X (Twitter) com o comando de download.');
   }
   const address = await publicLookup(url.hostname);
   return requestMp4(url, address, 0);
@@ -977,7 +881,7 @@ export async function downloadDirectMp4(input) {
 export async function downloadAudio(rawUrl, options = {}) {
   const rawText = String(rawUrl || '').trim();
   if (!rawText) {
-    throw inputError(`Use ${options.prefix || '!'}musica <link ou nome> para baixar o áudio em MP3.`);
+    throw new Error(`Use ${options.prefix || '!'}musica <link ou nome> para baixar o áudio em MP3.`);
   }
   const extracted = extractUrl(rawText);
   let platform = extracted ? detectPlatform(extracted) : null;
@@ -1089,7 +993,7 @@ export async function downloadAudio(rawUrl, options = {}) {
 export async function downloadVideo(rawUrl, options = {}) {
   const text = extractUrl(rawUrl);
   if (!text) {
-    throw inputError(
+    throw new Error(
       `Envie o link do vídeo.\n` +
       `Ex.: ${options.prefix || '!'}b https://x.com/usuario/status/...\n` +
       `${options.prefix || '!'}b https://www.instagram.com/reel/...\n` +
@@ -1104,8 +1008,8 @@ export async function downloadVideo(rawUrl, options = {}) {
     return await downloadDirectMp4(text);
   } catch (error) {
     if (detectPlatform(text)) throw error;
-    throw inputError(
-      String(error?.message || error) +
+    throw new Error(
+      redactNetworkInfo(error?.message || error) +
       `\n\nPara Instagram, TikTok, YouTube ou X (Twitter), envie o link do vídeo com ${options.prefix || '!'}b`
     );
   }

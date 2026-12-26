@@ -14,6 +14,7 @@ import {
   Sticker,
   TerminalSquare,
   X,
+  Youtube,
 } from "lucide-react";
 import type { BotSettings, GitHubCheckPayload, NavTab, OverviewData, ToastItem } from "./types";
 import { ToastHost } from "./ui";
@@ -23,6 +24,7 @@ import { GithubSyncView } from "./GithubSyncView";
 import { ExtensionsView } from "./ExtensionsView";
 import { CommandsBootView } from "./CommandsBootView";
 import { GroupsBroadcastView } from "./GroupsBroadcastView";
+import { YoutubeView } from "./YoutubeView";
 
 const NAV_ITEMS: Array<{
   id: NavTab;
@@ -39,6 +41,13 @@ const NAV_ITEMS: Array<{
     icon: LayoutDashboard,
   },
   {
+    id: "youtube",
+    label: "YouTube & Downloads",
+    title: "YouTube & Downloads",
+    subtitle: "Conexão fácil, novos atalhos e falhas sem exposição de IP",
+    icon: Youtube,
+  },
+  {
     id: "stickers",
     label: "Figurinhas",
     title: "Figurinhas 512×512 & Tempos",
@@ -49,7 +58,7 @@ const NAV_ITEMS: Array<{
     id: "github",
     label: "GitHub & Sync",
     title: "GitHub & Atualização Automática",
-    subtitle: "Importação contínua sem perder a conexão do WhatsApp e pacote v3.3.0",
+    subtitle: "Importação contínua sem perder a conexão do WhatsApp e pacote v3.3.1",
     icon: GitBranch,
   },
   {
@@ -378,7 +387,7 @@ export function AppShell() {
               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-emerald-800"
             >
               <Download className="h-3.5 w-3.5" />
-              <span>Baixar v3.3.0</span>
+              <span>Baixar v3.3.1</span>
             </a>
           </div>
         </header>
@@ -412,6 +421,8 @@ export function AppShell() {
               syncing={syncing}
               onToast={pushToast}
             />
+          ) : tab === "youtube" ? (
+            <YoutubeView prefix={data.settings.prefix} onToast={pushToast} />
           ) : tab === "stickers" ? (
             <StickersView
               settings={data.settings}

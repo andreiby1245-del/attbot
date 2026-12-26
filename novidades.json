@@ -1,20 +1,21 @@
 {
-  "version": "3.3.0",
-  "previousVersion": "3.2.4",
+  "version": "3.3.1",
+  "previousVersion": "3.3.0",
   "releasedAt": "2026-12-26",
   "repo": "andreiby1245-del/attbot",
   "branch": "main",
-  "title": "Bmax 2.0 v3.3.0 — Login do YouTube fácil, falha de download só com o Administrador e 10 comandos novos",
-  "summary": "Conectar o YouTube virou 1 clique (ou 1 comando), vídeos que não baixam passam a responder só \"fale com o Administrador\" sem nenhum endereço do PC, e chegam 10 comandos novos.",
+  "title": "Bmax 2.0 v3.3.1 — Login do YouTube sem o aviso de navegador inseguro",
+  "summary": "O login do YouTube foi refeito sem controle remoto do navegador, eliminando o aviso 'This browser or app may not be secure'. Firefox tem detecção automática; Chrome/Edge/Brave concluem com um clique.",
   "highlights": [
-    "▶️ Login do YouTube fácil: botão único no painel (com passos e teste automático) ou o comando !youtube no privado do Administrador — o bot abre o login, avisa quando conectou e testa.",
-    "📁 Sem navegador no PC? Envie o cookies.txt como arquivo com a legenda !youtube, ou pelo painel.",
-    "🔒 Quando um vídeo não baixa, quem pediu só vê: \"Fale com o Administrador\". Nada de endereço, IP ou porta do PC nas mensagens.",
-    "📩 O Administrador recebe o motivo no privado (no máximo 1 aviso por tipo a cada 15 min).",
-    "🛠️ Correção: !dado, !moeda, !sorteio e !level voltaram a responder (eram tratados como jogos de rodada).",
-    "🧹 Ajustes: ajuda do !b atualizada e mensagens de erro de qualquer comando agora escondem IPs, localhost e caminhos."
+    "✅ Correção do aviso do Google 'This browser or app may not be secure' no login do YouTube.",
+    "🦊 Firefox recomendado: perfil isolado, sem automação, detecção automática do login e fechamento da janela.",
+    "🌐 Chrome, Edge e Brave: após entrar, feche a janela e clique em 'Já entrei — concluir'.",
+    "🍪 Importação de cookies.txt por arquivo continua disponível como alternativa.",
+    "📥 Novos atalhos !yt, !ig, !ttk, !x e !fb com validação por plataforma.",
+    "🛡️ Falhas de download respondem apenas: Não consegui baixar o vídeo. Fale com o Administrador.",
+    "🔒 IP, host, portas e erros brutos do yt-dlp ficam fora das mensagens do WhatsApp."
   ],
-  "newCommands": ["!youtube", "!admin", "!ppt", "!ship", "!decide", "!frase", "!piada", "!morse", "!cep", "!wiki"],
+  "newCommands": ["!yt", "!ig", "!ttk", "!x", "!fb"],
   "protectedPaths": [
     "sessao-whatsapp/",
     "config.json",

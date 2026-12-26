@@ -31,7 +31,7 @@ if %errorlevel% neq 0 (
   echo     Depois feche e abra este arquivo de novo.
 )
 echo [2/2] Iniciando o bot e abrindo o painel do QR Code no navegador...
-start "" cmd /c "timeout /t 2 /nobreak >nul & start http://127.0.0.1:3001"
+start "" cmd /c "timeout /t 2 /nobreak >nul & start http://localhost:3001"
 node --env-file-if-exists=.env main.mjs
 echo.
 pause

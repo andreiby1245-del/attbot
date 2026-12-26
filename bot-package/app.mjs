@@ -149,7 +149,8 @@ if (process.argv.includes('--console')) {
   });
 
   function pushLog(entry) {
-    localLogs.push({ id: entry.id || randomUUID(), at: entry.at || new Date().toISOString(), level: entry.level || 'INFO', text: entry.text });
+    const text = redactNetworkInfo(entry.text).slice(0, 1000);
+    localLogs.push({ id: entry.id || randomUUID(), at: entry.at || new Date().toISOString(), level: entry.level || 'INFO', text });
     if (localLogs.length > 150) localLogs.splice(0, localLogs.length - 150);
     scheduleBroadcast();
   }
@@ -168,7 +169,7 @@ if (process.argv.includes('--console')) {
       console.log('\n================ ESCANEIE O QR CODE NO WHATSAPP ================');
       console.log('Abra o WhatsApp no celular → Aparelhos conectados → Conectar aparelho');
       qrcodeTerminal.generate(qr, { small: true });
-      console.log(`Painel HTML local (QR + código de pareamento): http://127.0.0.1:${port}`);
+      console.log(`Painel HTML local (QR + código de pareamento): http://localhost:${port}`);
       console.log('Se preferir código: informe seu DDI + DDD + número no painel.\n');
     },
     async onChannelForward({ id, jid }) {
@@ -198,7 +199,7 @@ if (process.argv.includes('--console')) {
 
   const server = createServer(async (req, res) => {
     try {
-      const url = new URL(req.url || '/', `http://127.0.0.1:${port}`);
+      const url = new URL(req.url || '/', `http://localhost:${port}`);
       const isLocalOrigin = () => {
         const origin = req.headers.origin;
         return !origin || new URL(origin).host === `127.0.0.1:${port}` || new URL(origin).host === `localhost:${port}`;
@@ -589,7 +590,7 @@ if (process.argv.includes('--console')) {
 
   server.listen(port, '127.0.0.1', () => {
     console.log(`\n${initialConfig.settings.name} pronto no PC!`);
-    console.log(`Painel HTML completo + QR Code: http://127.0.0.1:${port}`);
+    console.log(`Painel HTML completo + QR Code: http://localhost:${port}`);
     updater.start();
     void controller.connect().catch(err => {
       console.error('Falha ao iniciar conexão com WhatsApp Web:', String(err?.message || err));

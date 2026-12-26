@@ -38,6 +38,12 @@ export const BUILTIN_COMMANDS = [
   { id: 'toimg', name: 'toimg', module: 'multimedia', enabled: true, description: 'Converte uma figurinha estática respondida em imagem PNG.', response: 'Responda a uma figurinha com {{prefixo}}toimg para receber a imagem PNG.' },
   { id: 'tempos', name: 'tempos', module: 'utilities', enabled: true, description: 'Mostra o tempo de geração de cada tipo de figurinha (média, mín, máx e últimas).', response: 'Envie {{prefixo}}tempos no WhatsApp para ver o relatório de velocidade das figurinhas.' },
   { id: 'musica', name: 'musica', module: 'download', enabled: true, description: 'Baixa só o áudio (MP3) de YouTube, X (Twitter), TikTok, Instagram e outros links.', response: 'Use {{prefixo}}musica <link ou nome> para baixar só o áudio em MP3.' },
+  // Novos atalhos de download v3.3.0
+  { id: 'yt', name: 'yt', module: 'download', enabled: true, description: 'Baixa vídeo ou Shorts do YouTube em alta qualidade.', response: 'Use {{prefixo}}yt <link do YouTube> para baixar o vídeo. Atalhos: {{prefixo}}youtube e {{prefixo}}shorts.' },
+  { id: 'ig', name: 'ig', module: 'download', enabled: true, description: 'Baixa Reels e vídeos do Instagram.', response: 'Use {{prefixo}}ig <link do Instagram> para baixar o vídeo. Atalhos: {{prefixo}}instagram e {{prefixo}}reels.' },
+  { id: 'ttk', name: 'ttk', module: 'download', enabled: true, description: 'Baixa vídeos do TikTok sem marca d’água quando disponível.', response: 'Use {{prefixo}}ttk <link do TikTok> para baixar o vídeo. Atalhos: {{prefixo}}tiktok e {{prefixo}}tt.' },
+  { id: 'x', name: 'x', module: 'download', enabled: true, description: 'Baixa vídeos e GIFs de posts do X (Twitter).', response: 'Use {{prefixo}}x <link do post> para baixar o vídeo ou GIF. Atalho: {{prefixo}}twitter.' },
+  { id: 'fb', name: 'fb', module: 'download', enabled: true, description: 'Baixa vídeos públicos do Facebook.', response: 'Use {{prefixo}}fb <link do vídeo> para baixar. Atalho: {{prefixo}}facebook.' },
   { id: 'revelar', name: 'revelar', module: 'utilities', enabled: true, description: 'Revela mídia de visualização única (responda à mensagem view-once).', response: 'Responda a uma foto/vídeo de visualização única com {{prefixo}}revelar.' },
   { id: 'linkgrupo', name: 'linkgrupo', module: 'utilities', enabled: true, description: 'Mostra o link de convite do grupo (o bot precisa ser admin).', response: 'Use {{prefixo}}linkgrupo dentro do grupo para receber o link de convite.' },
   { id: 'todos', name: 'todos', module: 'utilities', enabled: true, description: 'Notifica todos os membros do grupo com menção limpa (só admins).', response: 'Use {{prefixo}}todos seu aviso aqui dentro de um grupo (apenas administradores).' },
@@ -57,17 +63,6 @@ export const BUILTIN_COMMANDS = [
   { id: 'filtro', name: 'filtro', module: 'multimedia', enabled: true, description: 'Aplica filtro artístico 512×512 (pb, sepia, negativo, blur, nitidez, vintage).', response: 'Envie ou responda a uma foto com {{prefixo}}filtro sepia.' },
   { id: 'audio', name: 'audio', module: 'multimedia', enabled: true, description: 'Converte texto em nota de voz humanizada (TTS).', response: 'Use {{prefixo}}audio Bom dia, grupo! para receber a voz.' },
   { id: 'level', name: 'level', module: 'games', enabled: true, description: 'Mostra seu nível, XP e progresso detalhado com barra.', response: 'Envie {{prefixo}}level para ver seu nível e XP.' },
-  // Novos comandos v3.3.0 (hot-reload via extras.mjs)
-  { id: 'youtube', name: 'youtube', module: 'download', enabled: true, description: 'Administrador: conecta a conta do YouTube em 1 passo (login, status, teste, sair).', response: 'Só o Administrador usa: envie {{prefixo}}youtube no privado para conectar a conta do YouTube.' },
-  { id: 'admin', name: 'admin', module: 'core', enabled: true, description: 'Mostra como falar com o Administrador do bot.', response: 'Use {{prefixo}}admin para ver o contato do Administrador.' },
-  { id: 'ppt', name: 'ppt', module: 'games', enabled: true, description: 'Pedra, papel e tesoura contra o bot.', response: 'Use {{prefixo}}ppt pedra, {{prefixo}}ppt papel ou {{prefixo}}ppt tesoura.' },
-  { id: 'ship', name: 'ship', module: 'games', enabled: true, description: 'Compatibilidade entre duas pessoas marcadas (ou você e alguém do grupo).', response: 'Use {{prefixo}}ship @pessoa para ver a compatibilidade.' },
-  { id: 'decide', name: 'decide', module: 'games', enabled: true, description: 'O bot decide entre opções (ex.: !decide pizza ou lanche).', response: 'Use {{prefixo}}decide pizza ou lanche.' },
-  { id: 'frase', name: 'frase', module: 'utilities', enabled: true, description: 'Frase motivacional aleatória.', response: 'Use {{prefixo}}frase para uma frase do dia.' },
-  { id: 'piada', name: 'piada', module: 'utilities', enabled: true, description: 'Piada curta aleatória para animar o grupo.', response: 'Use {{prefixo}}piada para rir um pouco.' },
-  { id: 'morse', name: 'morse', module: 'utilities', enabled: true, description: 'Converte texto em código morse e vice-versa.', response: 'Use {{prefixo}}morse seu texto (ou cole o código morse para decodificar).' },
-  { id: 'cep', name: 'cep', module: 'utilities', enabled: true, description: 'Consulta endereço pelo CEP (ex.: !cep 01001000).', response: 'Use {{prefixo}}cep 01001000.' },
-  { id: 'wiki', name: 'wiki', module: 'search', enabled: true, description: 'Resumo da Wikipédia sobre qualquer assunto.', response: 'Use {{prefixo}}wiki buraco negro.' },
 ];
 
 export const DEFAULT_INTERVALS = {
@@ -332,8 +327,6 @@ export function migrateConfig(input) {
   setDefault('gameAnswersWithoutPrefix', false);
   setDefault('aiGroupLearning', true);
   setDefault('aiKeylessFallback', true);
-  // v3.3.0: quando um vídeo não baixa, só o Administrador recebe o motivo (no privado).
-  setDefault('notifyAdminOnDownloadFail', true);
 
   for (const [key, resolver] of [
     ['intervals', resolveIntervals],

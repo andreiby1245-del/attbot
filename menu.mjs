@@ -26,12 +26,11 @@ const COMMAND_EMOJI = {
   ia: '🤖', p: '🔎', menu: '📋', ajuda: '❓', sobre: 'ℹ️', ping: '📡', hora: '⏰', data: '📅', ola: '👋', contato: '👤',
   bemvindo: '👋', avisodeatualizacao: '🆙',
   fcirc: '⭕', fcheia: '🔲', fqc: '💬', fmeme: '😂', toimg: '🖼️',
-  tempos: '⏱️', musica: '🎵', revelar: '👁️', linkgrupo: '🔗',
+  tempos: '⏱️', musica: '🎵', yt: '▶️', ig: '📸', ttk: '🎵', x: '🐦', fb: '📘', revelar: '👁️', linkgrupo: '🔗',
   todos: '📣', sorteio: '🎟️', enquete: '📊', dado: '🎲', moeda: '🪙',
   clima: '🌤️', cotacao: '💱', resumo: '📑',
   calc: '🧮', traduz: '🌐', senha: '🔐', qrcode: '🔳',
   lembrete: '⏰', filtro: '🎨', audio: '🎧', level: '📶',
-  youtube: '▶️', admin: '👤', ppt: '✊', ship: '💘', decide: '🤔', frase: '💭', piada: '😂', morse: '🔤', cep: '📮', wiki: '📚',
 };
 
 function shortDescription(text) {
