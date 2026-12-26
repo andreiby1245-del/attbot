@@ -22,7 +22,7 @@ export const REJECTED_FILE = 'atualizacao-rejeitada.json';
 const FILE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.(mjs|js|css|html|json|md)$/;
 const PROTECTED = new Set(['config.json', 'package-lock.json']);
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
-const MAX_FILES = 60;
+const MAX_FILES = 120;
 const KEEP_BACKUPS = 5;
 
 /** Mesmo hash que o Git usa para um arquivo — permite comparar com o GitHub sem manifesto. */

@@ -1,19 +1,24 @@
 /**
  * Conexão fácil e segura do YouTube e X (Twitter).
  *
- * O Google bloqueia janelas controladas por depuração remota com o aviso
+ * O Google bloqueia janelas abertas com depuração remota/automação exibindo
  * "This browser or app may not be secure". Por isso, o bot abre um navegador
- * NORMAL, com perfil isolado e sem automação, e o yt-dlp exporta os cookies
- * depois do login. A senha nunca passa pelo bot.
+ * NORMAL, em perfil isolado e sem nenhuma flag de automação.
  *
- * Firefox é o método recomendado: permite exportar os cookies do perfil
- * isolado de forma confiável. Chrome/Edge/Brave também podem ser usados,
- * mas podem exigir que a janela seja fechada antes da conclusão.
+ * - Firefox (recomendado): lê os cookies do perfil isolado automaticamente
+ *   (inclusive com a janela ainda aberta via snapshot de cookies.sqlite + WAL)
+ *   e fecha a janela assim que o login termina.
+ * - Chrome / Edge / Brave: abre sem bloqueio do Google; depois de entrar, o
+ *   dono fecha a janela e clica em "Já entrei — concluir" (ou usa !youtube concluir).
+ *   Se o Windows bloquear a leitura do Chrome/Edge (App-Bound/DPAPI), orienta
+ *   a usar Firefox ou importar o cookies.txt pelo painel/WhatsApp.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { testYoutubeAccess, ytDlpPath } from './download.mjs';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const cleanDomain = domain => String(domain || '').replace(/^#HttpOnly_/, '').replace(/^\./, '');
@@ -42,10 +47,11 @@ export function findFirefox() {
   if (process.platform === 'win32') {
     for (const root of [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA].filter(Boolean)) {
       addCandidate(candidates, join(root, 'Mozilla Firefox', 'firefox.exe'), 'firefox', 'Mozilla Firefox');
+      addCandidate(candidates, join(root, 'Firefox Developer Edition', 'firefox.exe'), 'firefox', 'Firefox Developer');
     }
   } else if (process.platform === 'darwin') {
     addCandidate(candidates, '/Applications/Firefox.app/Contents/MacOS/firefox', 'firefox', 'Mozilla Firefox');
-    addCandidate(candidates, join(env.HOME || '', 'Applications', 'Firefox.app', 'Contents', 'MacOS', 'firefox'), 'firefox', 'Mozilla Firefox');
+    addCandidate(candidates, join(env.HOME || '', 'Applications', 'Firefox.app', 'Contents/MacOS/firefox'), 'firefox', 'Mozilla Firefox');
   } else {
     addCandidate(candidates, '/usr/bin/firefox', 'firefox', 'Mozilla Firefox');
     addCandidate(candidates, '/usr/bin/firefox-esr', 'firefox', 'Mozilla Firefox ESR');
@@ -72,6 +78,10 @@ export function findBrowsers() {
       addCandidate(list, join(root, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'), 'brave', 'Brave');
       addCandidate(list, join(root, 'Chromium', 'Application', 'chrome.exe'), 'chromium', 'Chromium');
     }
+    for (const [bin, id, label] of [['chrome.exe', 'chrome', 'Google Chrome'], ['msedge.exe', 'edge', 'Microsoft Edge'], ['brave.exe', 'brave', 'Brave']]) {
+      const found = which(bin);
+      addCandidate(list, found, id, label);
+    }
   } else if (process.platform === 'darwin') {
     addCandidate(list, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', 'chrome', 'Google Chrome');
     addCandidate(list, '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', 'edge', 'Microsoft Edge');
@@ -93,16 +103,23 @@ export function findBrowser() {
   return findBrowsers()[0]?.path || null;
 }
 
+/** Linux sem interface gráfica não consegue abrir janela; Windows e macOS sempre conseguem. */
+export function canOpenBrowser() {
+  if (!findBrowser()) return false;
+  if (process.platform === 'linux') return Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
+  return true;
+}
+
 function youtubeCookieNames(cookies) {
   return new Set(
-    cookies
-      .filter(cookie => /(^|\.)youtube\.com$/i.test(cleanDomain(cookie.domain)))
+    (Array.isArray(cookies) ? cookies : [])
+      .filter(cookie => /(^|\.)(youtube\.com|google\.com)$/i.test(cleanDomain(cookie.domain)))
       .map(cookie => cookie.name),
   );
 }
 
 export function hasYoutubeSession(cookies) {
-  const names = youtubeCookieNames(Array.isArray(cookies) ? cookies : []);
+  const names = youtubeCookieNames(cookies);
   if (names.has('LOGIN_INFO')) return true;
   const identity = names.has('SID') || names.has('__Secure-1PSID') || names.has('__Secure-3PSID');
   const token = names.has('SAPISID') || names.has('__Secure-3PAPISID') || names.has('APISID') || names.has('HSID') || names.has('SSID');
@@ -123,7 +140,7 @@ const SITES = {
     id: 'youtube',
     label: 'YouTube',
     loginUrl: 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F',
-    exportUrl: 'https://www.youtube.com/feed/subscriptions',
+    exportUrl: 'https://www.youtube.com/watch?v=jNQXAC9IVRw',
     matchDomain: isGoogle,
     hasSession: hasYoutubeSession,
   },
@@ -149,6 +166,7 @@ export function toNetscape(cookies) {
   ].join('\t'));
 }
 
+/** Linhas de cookie de um arquivo Netscape (inclui as marcadas com #HttpOnly_). */
 export function cookieLines(text) {
   return String(text || '').split(/\r?\n/).filter(line => (line.startsWith('#HttpOnly_') || !line.startsWith('#')) && line.split('\t').length >= 7);
 }
@@ -168,20 +186,93 @@ export function cookieRows(text) {
   });
 }
 
-function ytDlpBin() {
-  if (process.env.YT_DLP_PATH) return process.env.YT_DLP_PATH;
-  if (process.platform === 'win32') {
-    const local = join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WinGet', 'Links', 'yt-dlp.exe');
-    if (existsSync(local)) return local;
-  }
-  return 'yt-dlp';
+/** Diz quais plataformas têm sessão válida nas linhas de um cookies.txt. */
+export function analyzeCookieLines(lines) {
+  const cookies = cookieRows(lines.join('\n'));
+  return {
+    count: cookies.length,
+    youtube: hasYoutubeSession(cookies),
+    twitter: hasTwitterSession(cookies),
+  };
 }
 
-function runYtDlp(args, timeoutMs = 30_000) {
+/** Estado atual dos cookies salvos em dados/cookies.txt. */
+export async function readCookiesStatus(dataDir) {
+  const text = await readFile(join(dataDir, 'cookies.txt'), 'utf8').catch(() => '');
+  return analyzeCookieLines(cookieLines(text));
+}
+
+/**
+ * Importa um cookies.txt (colado/enviado no painel ou WhatsApp).
+ * Mantém os cookies de outras plataformas que não vieram no arquivo novo.
+ */
+export async function importCookiesText(dataDir, text) {
+  const incoming = cookieLines(text);
+  if (!incoming.length) throw new Error('Nenhum cookie válido no arquivo. Exporte no formato Netscape (cookies.txt).');
+  const domains = new Set(incoming.map(line => cleanDomain(line.split('\t')[0])));
+  const path = join(dataDir, 'cookies.txt');
+  const old = cookieLines(await readFile(path, 'utf8').catch(() => ''));
+  const kept = old.filter(line => !domains.has(cleanDomain(line.split('\t')[0])));
+  await mkdir(dataDir, { recursive: true });
+  await writeFile(path, ['# Netscape HTTP Cookie File', ...kept, ...incoming].join('\n') + '\n', { encoding: 'utf8', mode: 0o600 });
+  await chmod(path, 0o600).catch(() => {});
+  return readCookiesStatus(dataDir);
+}
+
+let sqliteLoader = null;
+async function loadNodeSqlite() {
+  if (!sqliteLoader) {
+    sqliteLoader = import('node:sqlite').catch(() => null);
+  }
+  return sqliteLoader;
+}
+
+/**
+ * Lê cookies direto de um perfil do Firefox copiando cookies.sqlite (+ -wal/-shm)
+ * para uma pasta temporária. Funciona mesmo com o Firefox aberto e sem depender do yt-dlp.
+ */
+async function readFirefoxSqliteSnapshot(profileDir, siteDef) {
+  const dbPath = join(profileDir, 'cookies.sqlite');
+  if (!existsSync(dbPath)) return null;
+  const sqliteMod = await loadNodeSqlite();
+  if (!sqliteMod?.DatabaseSync) return null;
+
+  const snapDir = await mkdtemp(join(tmpdir(), 'bmax-ff-'));
+  let db = null;
+  try {
+    for (const suffix of ['', '-wal', '-shm']) {
+      if (existsSync(dbPath + suffix)) {
+        await copyFile(dbPath + suffix, join(snapDir, 'cookies.sqlite' + suffix)).catch(() => {});
+      }
+    }
+    db = new sqliteMod.DatabaseSync(join(snapDir, 'cookies.sqlite'), { readOnly: true });
+    const rows = db.prepare('SELECT host, isHttpOnly, path, isSecure, expiry, name, value FROM moz_cookies').all();
+    const mapped = rows
+      .map(row => ({
+        domain: String(row.host || ''),
+        httpOnly: Boolean(row.isHttpOnly),
+        path: String(row.path || '/'),
+        secure: Boolean(row.isSecure),
+        expires: Number(row.expiry || 0),
+        name: String(row.name || ''),
+        value: String(row.value || ''),
+      }))
+      .filter(cookie => cookie.name && siteDef.matchDomain(cookie.domain));
+    if (!mapped.length || !siteDef.hasSession(mapped)) return null;
+    return toNetscape(mapped);
+  } catch {
+    return null;
+  } finally {
+    try { db?.close(); } catch {}
+    await rm(snapDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+function runYtDlp(args, timeoutMs = 25_000) {
   return new Promise(resolve => {
     let child;
     try {
-      child = spawn(ytDlpBin(), args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      child = spawn(ytDlpPath(), args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     } catch {
       resolve({ code: -1, stdout: '', stderr: 'yt-dlp não encontrado' });
       return;
@@ -209,11 +300,11 @@ function runYtDlp(args, timeoutMs = 30_000) {
 export function createYoutubeLogin({
   dataDir,
   onLog = () => {},
-  pollMs = 4000,
+  pollMs = 3000,
   timeoutMs = 6 * 60_000,
 }) {
   const cookiesPath = join(dataDir, 'cookies.txt');
-  let state = { phase: 'idle', site: 'youtube', message: '', browser: null, method: null };
+  let state = { phase: 'idle', site: 'youtube', message: '', browser: null, method: null, canAutoDetect: false };
   let child = null;
   let generation = 0;
 
@@ -231,6 +322,7 @@ export function createYoutubeLogin({
     const others = cookieLines(old).filter(line => !siteDef.matchDomain(line.split('\t')[0]));
     const selected = lines.filter(line => siteDef.matchDomain(line.split('\t')[0]));
     if (!selected.length) return false;
+    await mkdir(dataDir, { recursive: true });
     const output = ['# Netscape HTTP Cookie File', ...others, ...selected];
     await writeFile(cookiesPath, output.join('\n') + '\n', { encoding: 'utf8', mode: 0o600 });
     await chmod(cookiesPath, 0o600).catch(() => {});
@@ -238,33 +330,51 @@ export function createYoutubeLogin({
   }
 
   async function exportFromBrowser(siteDef, browser, profileDir) {
-    const tempPath = join(dataDir, `.cookies-${siteDef.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.txt`);
-    await rm(tempPath, { force: true }).catch(() => {});
-    const profileSpec = browser.id === 'firefox' ? `firefox:${profileDir}` : `${browser.id}:${profileDir}`;
-    const args = [
-      '--ignore-config',
-      '--cookies-from-browser', profileSpec,
-      '--cookies', tempPath,
-      '--no-warnings',
-      '--no-progress',
-      '--flat-playlist',
-      '--playlist-end', '1',
-      '--skip-download',
-      '--socket-timeout', '8',
-      '--retries', '1',
-      siteDef.exportUrl,
-    ];
-    const result = await runYtDlp(args, 25_000);
-    const text = await readFile(tempPath, 'utf8').catch(() => '');
-    const selected = cookieLines(text).filter(line => siteDef.matchDomain(line.split('\t')[0]));
-    const cookies = cookieRows(selected.join('\n'));
-    const valid = selected.length > 0 && siteDef.hasSession(cookies);
-    if (valid) await saveCookieLines(selected, siteDef);
-    await rm(tempPath, { force: true }).catch(() => {});
+    if (browser.id === 'firefox') {
+      const sqliteLines = await readFirefoxSqliteSnapshot(profileDir, siteDef);
+      if (sqliteLines && sqliteLines.length) {
+        await saveCookieLines(sqliteLines, siteDef);
+        return { ok: true, ytDlpMissing: false, dbLocked: false };
+      }
+    }
+
+    const specs = browser.id === 'firefox'
+      ? [`firefox:${profileDir}`]
+      : [`${browser.id}:${join(profileDir, 'Default')}`, `${browser.id}:${profileDir}`];
+
+    let lastStderr = '';
+    for (const profileSpec of specs) {
+      const tempPath = join(dataDir, `.cookies-${siteDef.id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.txt`);
+      await rm(tempPath, { force: true }).catch(() => {});
+      const args = [
+        '--ignore-config',
+        '--cookies-from-browser', profileSpec,
+        '--cookies', tempPath,
+        '--no-warnings',
+        '--no-progress',
+        '--simulate',
+        '--skip-download',
+        '--socket-timeout', '8',
+        '--retries', '1',
+        siteDef.exportUrl,
+      ];
+      const result = await runYtDlp(args, 25_000);
+      lastStderr = result.stderr || lastStderr;
+      const text = await readFile(tempPath, 'utf8').catch(() => '');
+      await rm(tempPath, { force: true }).catch(() => {});
+      const selected = cookieLines(text).filter(line => siteDef.matchDomain(line.split('\t')[0]));
+      const cookies = cookieRows(selected.join('\n'));
+      const valid = selected.length > 0 && siteDef.hasSession(cookies);
+      if (valid) {
+        await saveCookieLines(selected, siteDef);
+        return { ok: true, ytDlpMissing: false, dbLocked: false };
+      }
+    }
+
     return {
-      ok: valid,
-      ytDlpMissing: /yt-dlp não encontrado/i.test(result.stderr),
-      dbLocked: /could not copy|database|decrypt|DPAPI|app.bound|permission denied/i.test(result.stderr),
+      ok: false,
+      ytDlpMissing: /yt-dlp não encontrado/i.test(lastStderr),
+      dbLocked: /could not copy|database|decrypt|DPAPI|app.bound|v20|permission denied/i.test(lastStderr),
     };
   }
 
@@ -277,7 +387,7 @@ export function createYoutubeLogin({
       const finish = () => { if (!done) { done = true; resolve(); } };
       try {
         const proc = spawn(binary, ['-CreateProfile', `${name} ${profileDir}`], { stdio: 'ignore', windowsHide: true });
-        const timer = setTimeout(() => { try { proc.kill(); } catch {} finish(); }, 10_000);
+        const timer = setTimeout(() => { try { proc.kill(); } catch {} finish(); }, 8000);
         proc.once('error', () => { clearTimeout(timer); finish(); });
         proc.once('close', () => { clearTimeout(timer); finish(); });
       } catch {
@@ -292,7 +402,9 @@ export function createYoutubeLogin({
     let exportAttempts = 0;
     proc.once('exit', () => { closed = true; });
     proc.once('error', () => {
-      if (token === generation) set({ phase: 'error', message: 'Não consegui abrir o navegador. Use a importação do cookies.txt no painel.' });
+      if (token === generation) {
+        set({ phase: 'error', site: siteDef.id, message: 'Não consegui abrir o navegador. Use a importação do cookies.txt no painel.' });
+      }
     });
 
     while (token === generation && state.phase === 'waiting' && Date.now() < deadline) {
@@ -313,19 +425,18 @@ export function createYoutubeLogin({
           kill();
           return;
         }
-        if (result.ytDlpMissing) {
-          set({ phase: 'error', site: siteDef.id, message: 'yt-dlp não encontrado. Instale o yt-dlp ou importe um cookies.txt no painel.' });
-          return;
-        }
-        if (closed && exportAttempts >= 2) {
-          // Não interrompe um login que ainda pode estar acontecendo: alguns
-          // navegadores abrem a janela em outro processo. O botão "Já entrei"
-          // permite concluir manualmente a qualquer momento.
+        if (closed && exportAttempts >= 2 && browser.id !== 'firefox') {
           set({
             site: siteDef.id,
-            message: browser.id === 'firefox'
-              ? 'Se você já entrou, clique em "Já entrei — concluir". Se ainda não entrou, pode continuar na janela do Firefox.'
-              : 'Feche a janela do navegador e clique em "Já entrei — concluir" para salvar a sessão.',
+            message: result.dbLocked
+              ? `O ${browser.label} bloqueou a leitura automática no Windows. Instale o Firefox (1 clique automático) ou exporte o cookies.txt e envie aqui no painel.`
+              : `Feche todas as janelas abertas do login e clique em "Já entrei — concluir" (ou importe o cookies.txt).`,
+          });
+        }
+        if (closed && exportAttempts >= 2 && browser.id === 'firefox') {
+          set({
+            site: siteDef.id,
+            message: 'Se você já entrou no Firefox, clique em "Já entrei — concluir". Se ainda não terminou, abra novamente com Conectar.',
           });
         }
       }
@@ -347,7 +458,7 @@ export function createYoutubeLogin({
       const browsers = findBrowsers();
       const browser = browsers.find(item => item.id === 'firefox') || browsers[0];
       if (!browser) {
-        throw new Error('Não encontrei Firefox, Chrome, Edge ou Brave. Instale um navegador ou importe um cookies.txt no painel.');
+        throw new Error('Não encontrei Firefox, Chrome, Edge ou Brave neste PC. Instale o Firefox ou importe um cookies.txt.');
       }
       kill();
       const token = ++generation;
@@ -372,9 +483,10 @@ export function createYoutubeLogin({
         site: normalized,
         browser: browser.label,
         method: browser.id === 'firefox' ? 'firefox' : 'browser',
+        canAutoDetect: browser.id === 'firefox',
         message: browser.id === 'firefox'
-          ? `Faça o login do ${siteDef.label} na janela do Firefox que abriu. Eu detecto e fecho sozinho ao concluir.`
-          : `Faça o login do ${siteDef.label} na janela que abriu. Depois feche a janela e clique em "Já entrei — concluir".`,
+          ? `Abri o ${browser.label}. Faça o login do ${siteDef.label}: eu detecto e fecho sozinho ao concluir.`
+          : `Abri o ${browser.label} em modo normal (sem aviso do Google). Entre na conta, feche a janela e clique em "Já entrei — concluir".`,
       });
       let proc;
       try {
@@ -403,15 +515,19 @@ export function createYoutubeLogin({
       if (result.ok) {
         set({ phase: 'connected', message: `Login concluído. Conta do ${siteDef.label} conectada.`, browser: browser.label, method: browser.id });
         onLog({ level: 'OK', text: `${siteDef.label} conectado pelo navegador (${browser.label}).` });
-        kill();
       } else if (result.ytDlpMissing) {
-        set({ phase: 'error', message: 'yt-dlp não encontrado. Instale o yt-dlp ou importe um cookies.txt no painel.' });
+        set({ phase: 'error', message: 'yt-dlp não encontrado no PC. Instale o yt-dlp ou importe um cookies.txt pelo painel/WhatsApp.' });
+      } else if (result.dbLocked && browser.id !== 'firefox') {
+        set({
+          phase: 'error',
+          message: `O ${browser.label} no Windows bloqueou a leitura automática dos cookies. Instale o Firefox (funciona em 1 clique) ou exporte o cookies.txt na extensão "Get cookies.txt LOCALLY" e envie aqui.`,
+        });
       } else {
         set({
           phase: 'error',
           message: browser.id === 'firefox'
-            ? 'Ainda não encontrei o login do YouTube. Confirme que você entrou na janela do Firefox e tente de novo.'
-            : 'Não consegui ler a sessão. Feche completamente o navegador e tente de novo, ou use Firefox/importação manual.',
+            ? 'Ainda não encontrei o login do YouTube no Firefox. Confirme que você entrou na conta e clique em Conectar novamente.'
+            : 'Não encontrei a sessão salva. Feche todas as janelas abertas do login e tente novamente, ou use Firefox / cookies.txt.',
         });
       }
       return { ...state };
@@ -419,7 +535,7 @@ export function createYoutubeLogin({
     cancel() {
       generation += 1;
       kill();
-      set({ phase: 'idle', message: '', browser: null, method: null });
+      set({ phase: 'idle', message: '', browser: null, method: null, canAutoDetect: false });
     },
     async test(siteKey = 'youtube') {
       const normalized = siteKey === 'x' || siteKey === 'twitter' ? 'twitter' : 'youtube';
@@ -427,29 +543,12 @@ export function createYoutubeLogin({
       if (!existsSync(cookiesPath)) return { ok: false, message: 'Nenhuma conta do YouTube conectada ainda.' };
       const cookies = cookieRows(await readFile(cookiesPath, 'utf8').catch(() => ''));
       if (!hasYoutubeSession(cookies)) return { ok: false, message: 'A sessão salva está incompleta. Conecte o YouTube novamente.' };
-      const result = await runYtDlp([
-        '--ignore-config',
-        '--cookies', cookiesPath,
-        '--flat-playlist',
-        '--playlist-end', '1',
-        '--no-warnings',
-        '--skip-download',
-        '--print', '%(title)s',
-        'https://www.youtube.com/feed/subscriptions',
-      ], 45_000);
-      if (result.code === 0) return { ok: true, message: 'Conexão com o YouTube funcionando.' };
-      if (/sign in|login|cookie|403|forbidden|not a bot/i.test(result.stderr)) {
-        return { ok: false, message: 'O YouTube não aceitou a sessão. Conecte a conta novamente.' };
-      }
-      if (/yt-dlp não encontrado/i.test(result.stderr)) {
-        return { ok: false, message: 'yt-dlp não encontrado. Instale ou atualize o yt-dlp para testar.' };
-      }
-      return { ok: false, message: 'Não consegui validar agora. Tente novamente em alguns instantes.' };
+      return testYoutubeAccess({ cookiesFile: cookiesPath });
     },
     async disconnect(siteKey = 'all') {
       generation += 1;
       kill();
-      set({ phase: 'idle', message: '', browser: null, method: null });
+      set({ phase: 'idle', message: '', browser: null, method: null, canAutoDetect: false });
       if (siteKey === 'youtube' || siteKey === 'twitter' || siteKey === 'x') {
         const siteDef = SITES[siteKey === 'x' ? 'twitter' : siteKey];
         const old = await readFile(cookiesPath, 'utf8').catch(() => '');

@@ -149,12 +149,22 @@ const SEED_COMMANDS = [
   { name: "cotacao", module: "utilities", emoji: "💱", description: "Cotação ao vivo de Dólar, Euro e Bitcoin em BRL.", usage: "!cotacao", response: "Consulta USD, EUR e BTC em reais.", aliases: "dolar, moedas", isNew: true, hotReloadable: true, cooldownSec: 5, usageCount: 16 },
   { name: "resumo", module: "utilities", emoji: "📑", description: "Resumo do grupo: membros, admins, versão e top 3 do ranking.", usage: "!resumo", response: "Exibe o painel rápido do grupo.", aliases: "grupo", isNew: true, hotReloadable: true, cooldownSec: 5, usageCount: 21, versionAdded: "3.0.0" },
   { name: "musica", module: "download", emoji: "🎵", description: "Baixa só o áudio (MP3) de um link ou pelo nome da música.", usage: "!musica <link ou nome>", response: "Envia o áudio em MP3.", aliases: "music, song, mp3, play", isNew: true, hotReloadable: true, cooldownSec: 10, usageCount: 0, versionAdded: "3.1.1" },
-  // Atalhos novos v3.3.0
-  { name: "yt", module: "download", emoji: "▶️", description: "Baixa vídeo ou Shorts do YouTube em alta qualidade.", usage: "!yt <link do YouTube>", response: "Envia o vídeo do YouTube.", aliases: "youtube, shorts", isNew: true, hotReloadable: false, cooldownSec: 20, usageCount: 0, versionAdded: "3.3.0" },
-  { name: "ig", module: "download", emoji: "📸", description: "Baixa Reels e vídeos do Instagram.", usage: "!ig <link do Instagram>", response: "Envia o vídeo do Instagram.", aliases: "instagram, reels", isNew: true, hotReloadable: false, cooldownSec: 20, usageCount: 0, versionAdded: "3.3.0" },
-  { name: "ttk", module: "download", emoji: "🎵", description: "Baixa vídeos do TikTok sem marca d’água quando disponível.", usage: "!ttk <link do TikTok>", response: "Envia o vídeo do TikTok.", aliases: "tiktok, tt", isNew: true, hotReloadable: false, cooldownSec: 20, usageCount: 0, versionAdded: "3.3.0" },
-  { name: "x", module: "download", emoji: "🐦", description: "Baixa vídeos e GIFs de posts do X (Twitter).", usage: "!x <link do post>", response: "Envia o vídeo ou GIF do X.", aliases: "twitter", isNew: true, hotReloadable: false, cooldownSec: 20, usageCount: 0, versionAdded: "3.3.0" },
-  { name: "fb", module: "download", emoji: "📘", description: "Baixa vídeos públicos do Facebook.", usage: "!fb <link do vídeo>", response: "Envia o vídeo do Facebook.", aliases: "facebook", isNew: true, hotReloadable: false, cooldownSec: 20, usageCount: 0, versionAdded: "3.3.0" },
+  // Novos comandos v3.3.0 / v3.3.2
+  { name: "youtube", module: "download", emoji: "▶️", description: "Administrador: conecta a conta do YouTube em 1 passo (conectar, concluir, status, testar, sair).", usage: "!youtube", response: "Envie !youtube no privado do Administrador para conectar a conta.", aliases: "loginyoutube, conectaryoutube", isNew: true, adminOnly: true, hotReloadable: false, cooldownSec: 5, usageCount: 0, versionAdded: "3.3.0" },
+  { name: "admin", module: "core", emoji: "👤", description: "Mostra como falar com o Administrador do bot.", usage: "!admin", response: "Exibe o contato do Administrador.", aliases: "adm, suporte, administrador", isNew: true, hotReloadable: true, cooldownSec: 5, usageCount: 0, versionAdded: "3.3.0" },
+  { name: "ppt", module: "games", emoji: "✊", description: "Pedra, papel e tesoura contra o bot.", usage: "!ppt pedra", response: "Jogue pedra, papel ou tesoura.", aliases: "jokenpo", isNew: true, hotReloadable: true, cooldownSec: 2, usageCount: 0, versionAdded: "3.3.0" },
+  { name: "ship", module: "games", emoji: "💘", description: "Calcula compatibilidade entre duas pessoas do grupo.", usage: "!ship @pessoa", response: "Mostra a porcentagem de ship.", aliases: "casal, par", isNew: true, hotReloadable: true, cooldownSec: 3, usageCount: 0, versionAdded: "3.3.0" },
+  { name: "decide", module: "games", emoji: "🤔", description: "O bot escolhe uma opção entre as alternativas.", usage: "!decide pizza ou lanche", response: "Decide entre as opções enviadas.", aliases: "decidir, escolhe", isNew: true, hotReloadable: true, cooldownSec: 2, usageCount: 0, versionAdded: "3.3.0" },
+  { name: "frase", module: "utilities", emoji: "💭", description: "Frase motivacional aleatória.", usage: "!frase", response: "Envia uma frase do dia.", aliases: "motivacao, pensamento", isNew: true, hotReloadable: true, cooldownSec: 3, usageCount: 0, versionAdded: "3.3.0" },
+  { name: "piada", module: "utilities", emoji: "😂", description: "Piada curta aleatória para animar o grupo.", usage: "!piada", response: "Envia uma piada.", aliases: "piadinha", isNew: true, hotReloadable: true, cooldownSec: 3, usageCount: 0, versionAdded: "3.3.0" },
+  { name: "morse", module: "utilities", emoji: "🔤", description: "Converte texto em código morse e vice-versa.", usage: "!morse oi", response: "Codifica ou decodifica código morse.", aliases: "", isNew: true, hotReloadable: true, cooldownSec: 2, usageCount: 0, versionAdded: "3.3.0" },
+  { name: "cep", module: "utilities", emoji: "📮", description: "Consulta endereço pelo CEP (ViaCEP).", usage: "!cep 01001000", response: "Consulta rua, bairro, cidade e DDD.", aliases: "", isNew: true, hotReloadable: true, cooldownSec: 4, usageCount: 0, versionAdded: "3.3.0" },
+  { name: "wiki", module: "search", emoji: "📚", description: "Resumo da Wikipédia sobre qualquer assunto.", usage: "!wiki buraco negro", response: "Busca resumo na Wikipédia em português.", aliases: "wikipedia", isNew: true, hotReloadable: true, cooldownSec: 5, usageCount: 0, versionAdded: "3.3.0" },
+  { name: "yt", module: "download", emoji: "▶️", description: "Baixa vídeo ou Shorts do YouTube em alta qualidade.", usage: "!yt <link do YouTube>", response: "Envia o vídeo do YouTube.", aliases: "shorts", isNew: true, hotReloadable: false, cooldownSec: 20, usageCount: 0, versionAdded: "3.3.2" },
+  { name: "ig", module: "download", emoji: "📸", description: "Baixa Reels e vídeos do Instagram.", usage: "!ig <link do Instagram>", response: "Envia o vídeo do Instagram.", aliases: "instagram, reels", isNew: true, hotReloadable: false, cooldownSec: 20, usageCount: 0, versionAdded: "3.3.2" },
+  { name: "ttk", module: "download", emoji: "🎵", description: "Baixa vídeos do TikTok sem marca d’água quando disponível.", usage: "!ttk <link do TikTok>", response: "Envia o vídeo do TikTok.", aliases: "tiktok, tt", isNew: true, hotReloadable: false, cooldownSec: 20, usageCount: 0, versionAdded: "3.3.2" },
+  { name: "x", module: "download", emoji: "🐦", description: "Baixa vídeos e GIFs de posts do X (Twitter).", usage: "!x <link do post>", response: "Envia o vídeo ou GIF do X.", aliases: "twitter", isNew: true, hotReloadable: false, cooldownSec: 20, usageCount: 0, versionAdded: "3.3.2" },
+  { name: "fb", module: "download", emoji: "📘", description: "Baixa vídeos públicos do Facebook.", usage: "!fb <link do vídeo>", response: "Envia o vídeo do Facebook.", aliases: "facebook", isNew: true, hotReloadable: false, cooldownSec: 20, usageCount: 0, versionAdded: "3.3.2" },
   { name: "revelar", module: "utilities", emoji: "👁️", description: "Revela foto/vídeo de visualização única (responda à mídia).", usage: "!revelar (respondendo)", response: "Reenvia a mídia view-once.", aliases: "viewonce, vo, abrir", isNew: true, hotReloadable: true, cooldownSec: 4, usageCount: 0, versionAdded: "3.1.1" },
   { name: "linkgrupo", module: "utilities", emoji: "🔗", description: "Envia o link de convite do grupo (bot precisa ser admin).", usage: "!linkgrupo", response: "Mostra o link do grupo.", aliases: "link, convite", isNew: true, hotReloadable: false, cooldownSec: 5, usageCount: 0, versionAdded: "3.1.1" },
   // 8 Novos comandos v3.1.0 (hot-reload)
@@ -243,8 +253,8 @@ export async function runSeed(): Promise<void> {
       author: "Andrey",
       prefix: "!",
       timezone: "America/Sao_Paulo",
-      currentVersion: "3.3.1",
-      repoVersion: "3.3.1",
+      currentVersion: "3.3.2",
+      repoVersion: "3.3.2",
       repoSlug: "andreiby1245-del/attbot",
       repoBranch: "main",
       repoPath: "",
@@ -365,10 +375,11 @@ export async function runSeed(): Promise<void> {
   await db.update(botSettings).set({ currentVersion: "3.1.3" }).where(eqFn(botSettings.currentVersion, "3.1.1"));
   await db.update(botSettings).set({ currentVersion: "3.1.4" }).where(eqFn(botSettings.currentVersion, "3.1.2"));
   await db.update(botSettings).set({ currentVersion: "3.1.5" }).where(eqFn(botSettings.currentVersion, "3.1.3"));
-  for (const prev of ["3.1.4", "3.1.5", "3.1.6", "3.1.7", "3.2.0", "3.2.1", "3.2.2", "3.2.3", "3.2.4", "3.3.0"]) {
-    await db.update(botSettings).set({ currentVersion: "3.3.1", repoVersion: "3.3.1" }).where(eqFn(botSettings.currentVersion, prev));
+  for (const prev of ["3.1.4", "3.1.5", "3.1.6", "3.1.7", "3.2.0", "3.2.1", "3.2.2", "3.2.3", "3.2.4", "3.3.0", "3.3.1"]) {
+    await db.update(botSettings).set({ currentVersion: "3.3.2", repoVersion: "3.3.2" }).where(eqFn(botSettings.currentVersion, prev));
   }
   await db.update(botCommands).set({ description: "Baixa vídeos na melhor qualidade de X (Twitter), Instagram, TikTok e YouTube (ou .mp4)." }).where(eqFn(botCommands.name, "b"));
+  await db.update(botCommands).set({ aliases: "shorts" }).where(eqFn(botCommands.name, "yt"));
   // aposentar comandos removidos
   for (const n of ["novidades","status","atualizar"]) {
     await db.update(botCommands).set({ enabled: false, isNew: false }).where(eqFn(botCommands.name, n));

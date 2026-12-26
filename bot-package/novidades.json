@@ -1,21 +1,19 @@
 {
-  "version": "3.3.1",
+  "version": "3.3.2",
   "previousVersion": "3.3.0",
   "releasedAt": "2026-12-26",
   "repo": "andreiby1245-del/attbot",
   "branch": "main",
-  "title": "Bmax 2.0 v3.3.1 — Login do YouTube sem o aviso de navegador inseguro",
-  "summary": "O login do YouTube foi refeito sem controle remoto do navegador, eliminando o aviso 'This browser or app may not be secure'. Firefox tem detecção automática; Chrome/Edge/Brave concluem com um clique.",
+  "title": "Bmax 2.0 v3.3.2 — Login YouTube sem bloqueio, sincronização do painel corrigida e todos os comandos",
+  "summary": "Corrige o erro de sincronização do painel da 3.3.1, remove o bloqueio do Google ('This browser or app may not be secure') no login do YouTube, preserva os 10 comandos da 3.3.0 e adiciona os atalhos de download sem expor IPs.",
   "highlights": [
-    "✅ Correção do aviso do Google 'This browser or app may not be secure' no login do YouTube.",
-    "🦊 Firefox recomendado: perfil isolado, sem automação, detecção automática do login e fechamento da janela.",
-    "🌐 Chrome, Edge e Brave: após entrar, feche a janela e clique em 'Já entrei — concluir'.",
-    "🍪 Importação de cookies.txt por arquivo continua disponível como alternativa.",
-    "📥 Novos atalhos !yt, !ig, !ttk, !x e !fb com validação por plataforma.",
-    "🛡️ Falhas de download respondem apenas: Não consegui baixar o vídeo. Fale com o Administrador.",
-    "🔒 IP, host, portas e erros brutos do yt-dlp ficam fora das mensagens do WhatsApp."
+    "🛠️ Sincronização do painel local corrigida: o botão de login do YouTube, a barra ao vivo e o QR Code voltam a conectar na hora.",
+    "▶️ Login do YouTube sem o aviso 'This browser or app may not be secure': abre um navegador normal em perfil isolado (Firefox com detecção automática; Chrome/Edge com botão 'Já entrei — concluir').",
+    "💬 Comando !youtube no privado do Administrador mantido (conectar, concluir, status, testar, sair ou enviar cookies.txt).",
+    "📥 Novos atalhos dedicados !yt, !ig, !ttk, !x e !fb + comandos !admin, !ppt, !ship, !decide, !frase, !piada, !morse, !cep e !wiki.",
+    "🔒 Se um vídeo não baixar, quem pediu vê apenas 'Não consegui baixar o vídeo. Fale com o Administrador.' — nenhum IP, porta ou caminho do PC é enviado."
   ],
-  "newCommands": ["!yt", "!ig", "!ttk", "!x", "!fb"],
+  "newCommands": ["!youtube", "!yt", "!ig", "!ttk", "!x", "!fb", "!admin", "!ppt", "!ship", "!decide", "!frase", "!piada", "!morse", "!cep", "!wiki"],
   "protectedPaths": [
     "sessao-whatsapp/",
     "config.json",

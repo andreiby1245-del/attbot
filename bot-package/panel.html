@@ -169,7 +169,7 @@
       <button class="nav-btn" data-page="rank" onclick="go('rank')">🏆 Ranking &amp; Jogos</button>
       <button class="nav-btn" data-page="limits" onclick="go('limits')">⏱️ Intervalos &amp; IA grátis</button>
       <button class="nav-btn" data-page="updates" onclick="go('updates')">⬇️ Atualizações <span class="nav-pill" id="updatePill">OK</span></button>
-      <button class="nav-btn" data-page="login" onclick="go('login')">🔑 Login YouTube / X <span class="nav-pill" id="loginPill">—</span></button>
+      <button class="nav-btn" data-page="login" onclick="go('login')">🔑 Conectar YouTube / X <span class="nav-pill" id="loginPill">—</span></button>
       <div class="nav-cap">DESENVOLVIMENTO</div>
       <button class="nav-btn" data-page="terminal" onclick="go('terminal')">Terminal</button>
       <button class="nav-btn" data-page="extensions" onclick="go('extensions')">Extensões &amp; PC</button>
@@ -177,7 +177,7 @@
     <div class="side-foot">
       <div class="host-box">
         <small><i class="dot" style="color:var(--accent)"></i> RODANDO NO PC</small>
-        <strong>localhost <span id="sideVersion" class="mono" style="font-size:10px;color:#a9d889;font-weight:400"></span></strong>
+        <strong>Painel local <span id="sideVersion" class="mono" style="font-size:10px;color:#a9d889;font-weight:400"></span></strong>
         <span id="sideAuthor">Autoria: Andrey</span><br/>
         <span id="liveSyncBadge" style="font-size:9px;color:#a9d889">○ Conectando sincronização...</span>
       </div>
@@ -195,7 +195,7 @@
 
     <div class="content">
       <div class="banner-offline" id="offlineBanner">
-        Você abriu o HTML como arquivo estático (<code>file://</code>). Para gerar o QR Code e salvar no <code>config.json</code>, dê 2 cliques em <b>INICIAR-WINDOWS.bat</b> (ou rode <code>bash iniciar.sh</code>) e acesse <code>http://localhost:3001</code>.
+        Você abriu o HTML como arquivo estático (<code>file://</code>). Para gerar o QR Code e salvar no <code>config.json</code>, dê 2 cliques em <b>INICIAR-WINDOWS.bat</b> (ou rode <code>bash iniciar.sh</code>) e acesse <code>http://127.0.0.1:3001</code>.
       </div>
 
       <div class="head">
@@ -277,7 +277,7 @@ const PAGE_META = {
   rank: ['Ranking & Jogos', 'PONTOS · JOGOS · NÍVEIS', 'Veja quem mais cria figurinhas, baixa vídeos e vence os jogos — e ajuste quanto vale cada ação.'],
   limits: ['Intervalos & IA grátis', 'TEMPOS · LIMITES · CHAVES', 'Defina o tempo entre comandos, o limite diário de IA por pessoa e conecte uma IA gratuita.'],
   updates: ['Atualizações', 'IMPORTAR SEM FECHAR O BOT', 'Quando houver versão nova na origem, importe por aqui: o bot troca os arquivos e religa sozinho.'],
-  login: ['Login YouTube', 'CONEXÃO FÁCIL · SEM BLOQUEIO', 'Conecte sua conta do YouTube/TikTok/Instagram para baixar vídeos com login ou +18.'], 
+  login: ['Login YouTube', 'COOKIES · LOGIN · +18', 'Conecte sua conta do YouTube/TikTok/Instagram para baixar vídeos com login ou +18.'], 
 };
 
 let currentPage = 'overview';
@@ -664,7 +664,7 @@ function renderExtensions(){
       <div class="panel mod-card"><h3>FFmpeg (para som e vídeo)</h3><p>Necessário apenas para figurinhas animadas (<code>!animar</code>) e efeito sonoro MP3 (<code>!figsom</code>). No Windows, instale com:</p><code>winget install --id Gyan.FFmpeg.Shared --exact</code></div>
     </div>
     <div class="note">
-      <strong>Como abrir no PC todos os dias:</strong> dê 2 cliques em <code>INICIAR-WINDOWS.bat</code> (Windows) ou rode <code>bash iniciar.sh</code> (Linux/Mac/Git Bash). A sessão fica salva em <code>sessao-whatsapp/</code> e este painel abre em <code>http://localhost:3001</code>.
+      <strong>Como abrir no PC todos os dias:</strong> dê 2 cliques em <code>INICIAR-WINDOWS.bat</code> (Windows) ou rode <code>bash iniciar.sh</code> (Linux/Mac/Git Bash). A sessão fica salva em <code>sessao-whatsapp/</code> e este painel abre em <code>http://127.0.0.1:3001</code>.
     </div>
   `;
 }
@@ -675,7 +675,11 @@ async function loadLoginState(){
   try { loginState = (await api('/cookies')).cookies; } catch { return; }
   applyLoginState();
 }
+let prevLoginPhase = null;
 function applyLoginState(){
+  const nowPhase = loginState?.login?.phase || 'idle';
+  if (prevLoginPhase === 'waiting' && nowPhase === 'connected') { toast('Conta conectada! Testando…'); setTimeout(() => cookiesAction('test'), 800); }
+  prevLoginPhase = nowPhase;
   const pill = document.getElementById('loginPill');
   if (pill) {
     pill.textContent = loginState?.connected ? 'ON' : '—';
@@ -689,82 +693,84 @@ function renderLogin(){ paintLogin(); void loadLoginState(); }
 function paintLogin(){
   const s = loginState || {};
   const phase = s.login?.phase || 'idle';
+  const loginSite = s.login?.site || 'youtube';
   const waiting = phase === 'waiting';
+  const ytWaiting = waiting && loginSite === 'youtube';
+  const twWaiting = waiting && loginSite === 'twitter';
   const draft = document.getElementById('loginCookiesIn')?.value || '';
   const open = document.getElementById('loginManual')?.open ? 'open' : '';
-  const browserName = s.login?.browser || (s.browsers || [])[0] || 'navegador';
+  const canLogin = s.canLogin !== false && s.browser !== false;
   const firefox = s.hasFirefox === true;
+  const browserName = s.login?.browser || (s.browsers || [])[0] || 'navegador';
+  const step = s.youtube ? 3 : ytWaiting ? 2 : 1;
+  const stepBox = (n, title, text) => `<div style="flex:1;min-width:140px;padding:12px;border-radius:12px;border:1px solid ${step === n ? '#7ee787' : '#2a332b'};background:${step > n ? '#16301d' : step === n ? '#1b2a1e' : '#131814'};opacity:${step < n ? .55 : 1}">
+      <div style="font-size:20px">${step > n ? '✅' : ['','1️⃣','2️⃣','3️⃣'][n]}</div><b>${title}</b><div style="font-size:12.5px;opacity:.8;margin-top:4px">${text}</div></div>`;
+  const test = s.lastTest;
+  const ytButtons = ytWaiting
+    ? `<button class="btn pri" onclick="cookiesAction('finish')">✅ Já entrei — concluir</button><button class="btn" onclick="cookiesAction('cancel')">Cancelar</button>`
+    : `<button class="btn pri" style="font-size:16px;padding:12px 22px" ${canLogin ? '' : 'disabled'} onclick="cookiesAction('login',{site:'youtube'})">${s.youtube ? '🔄 Reconectar YouTube' : (firefox ? '🦊 Conectar com Firefox' : '▶️ Conectar YouTube')}</button>`;
+  const testButton = s.youtube && !ytWaiting ? `<button class="btn" onclick="cookiesAction('test')">🔎 Testar agora</button>` : '';
+  const clearButton = s.connected ? `<button class="btn danger" onclick="clearLoginCookies()">Desconectar tudo</button>` : '';
+  const twButtons = twWaiting
+    ? `<button class="btn pri" onclick="cookiesAction('finish')">✅ Já entrei — concluir</button><button class="btn" onclick="cookiesAction('cancel')">Cancelar login do X</button>`
+    : `<button class="btn" ${canLogin ? '' : 'disabled'} onclick="cookiesAction('login',{site:'twitter'})">${s.twitter ? 'Reconectar X (Twitter)' : 'Entrar com X (Twitter)'}</button>`;
+
   document.getElementById('view-login').innerHTML = `
     <div class="grid-2">
       <div class="panel">
-        <div class="panel-hd"><h2>▶️ Conexão fácil do YouTube</h2><span class="tag">${waiting ? 'Aguardando login' : s.youtube ? 'Conectado' : 'Não conectado'}</span></div>
+        <div class="panel-hd"><h2>▶️ Conectar o YouTube</h2><span class="tag">${ytWaiting ? 'Aguardando login…' : s.youtube ? 'Conectado' : 'Não conectado'}</span></div>
         <div class="form-pad">
-          <p style="margin:0;line-height:1.65">Clique em <b>${firefox ? 'Conectar com Firefox' : 'Conectar YouTube'}</b> e entre na sua conta na janela que abrir. <b>Sem controle remoto e sem o aviso de "navegador não seguro" do Google.</b> Sua senha nunca passa pelo bot.</p>
-          <div class="note" style="margin:0"><b>É só isto:</b><br>1. Clique no botão abaixo.<br>2. Faça login no ${esc(browserName)} que abrir.<br>3. ${firefox ? 'A conexão é detectada sozinha e a janela fecha.' : 'Feche a janela e clique em <b>Já entrei — concluir</b>.'}<br>4. Clique em <b>Testar conexão</b>.</div>
-          ${s.login?.message ? `<div class="note" style="margin:0">${esc(s.login.message)}</div>` : ''}
-          ${s.browser === false ? '<div class="note" style="margin:0">Nenhum navegador compatível foi encontrado. Instale Firefox, Chrome, Edge ou Brave — ou use a importação do cookies.txt abaixo.</div>' : ''}
-          ${!firefox && s.browser !== false ? '<div class="note" style="margin:0"><b>Recomendado:</b> o Firefox evita o bloqueio do Google e conclui o login automaticamente. No Chrome/Edge, pode ser necessário fechar a janela antes de concluir.</div>' : ''}
-          <div class="btn-row">
-            ${waiting
-              ? '<button class="btn" onclick="cookiesAction(\'finish')">Já entrei — concluir</button><button class="btn" onclick="cookiesAction(\'cancel')">Cancelar</button>'
-              : `<button class="btn pri" onclick="cookiesAction('login',{site:'youtube'})">${s.youtube ? 'Reconectar YouTube' : firefox ? 'Conectar com Firefox' : 'Conectar YouTube'}</button>`}
-            ${s.youtube ? '<button class="btn" onclick="cookiesAction(\'test',{site:'youtube'})">Testar conexão</button>' : ''}
-            ${s.connected ? '<button class="btn danger" onclick="clearLoginCookies()">Desconectar</button>' : ''}
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            ${stepBox(1, 'Clique no botão', `Abre o ${esc(browserName)} normal (sem bloqueio do Google).`)}
+            ${stepBox(2, 'Entre na conta', 'Faça login na página oficial do Google.')}
+            ${stepBox(3, 'Pronto!', firefox ? 'Detecta sozinho e testa tudo.' : 'Feche a janela, clique em Já entrei e testa.')}
           </div>
-          <details>
-            <summary>Outras contas e importação de cookies</summary>
-            <div style="margin-top:10px">
-              <div class="btn-row">
-                <button class="btn" onclick="cookiesAction('login',{site:'twitter'})">${s.twitter ? 'Reconectar X (Twitter)' : 'Conectar X (Twitter)'}</button>
-              </div>
-              <p style="line-height:1.55">Se o navegador não abrir, exporte um <b>cookies.txt</b> no formato Netscape e importe o arquivo. Ele fica somente neste PC.</p>
-              <input id="cookiesFile" type="file" accept=".txt,text/plain" style="width:100%;margin:8px 0"/>
-              <button class="btn" onclick="loadCookieFile()">Importar cookies.txt</button>
-              <details id="loginManual" ${open}>
-                <summary>Colar cookies manualmente</summary>
-                <textarea id="loginCookiesIn" rows="7" style="width:100%;margin:8px 0;background:#131814" placeholder="# Netscape HTTP Cookie File">${esc(draft)}</textarea>
-                <button class="btn" onclick="saveLoginCookies()">Salvar cookies colados</button>
-              </details>
-            </div>
-          </details>
+          ${s.login?.message && phase !== 'idle' ? `<div class="note" style="margin:0">${esc(s.login.message)}</div>` : ''}
+          ${!canLogin ? '<div class="note" style="margin:0">Este PC não tem navegador com tela disponível (Firefox, Chrome, Edge ou Brave). Use a opção <b>Enviar cookies.txt</b> ao lado.</div>' : ''}
+          ${!firefox && canLogin ? '<div class="note" style="margin:0"><b>Dica:</b> com o <b>Firefox</b> o login é 100% automático. No Chrome/Edge, após entrar, feche a janela do navegador e clique em <b>Já entrei — concluir</b> (ou envie o <code>cookies.txt</code> ao lado).</div>' : ''}
+          <div class="btn-row">${ytButtons}${testButton}${clearButton}</div>
+          ${test ? `<div class="note" style="margin:0">${test.ok ? '🎉' : '⚠️'} ${esc(test.message)}</div>` : ''}
+          <p style="margin:0;font-size:13px;opacity:.8;line-height:1.6">💬 <b>Atalho no WhatsApp:</b> na conversa com você mesmo, envie <code>${esc(appConfig.settings.prefix)}youtube</code>. O bot abre o navegador normal (sem o erro de "navegador não seguro") e testa a conta. A senha nunca passa pelo bot.</p>
+          <div class="note" style="margin:0"><strong>Privacidade:</strong> se um vídeo falhar, quem pediu vê apenas "Não consegui baixar o vídeo. Fale com o Administrador." Sem expor IP ou detalhes internos.</div>
         </div>
       </div>
       <div class="panel">
-        <div class="panel-hd"><h2>Situação da conexão</h2></div>
+        <div class="panel-hd"><h2>Situação</h2></div>
         <div class="form-pad">
-          <div>YouTube: <b>${s.youtube ? '✅ conectado' : '❌ não conectado'}</b></div>
-          <div>X (Twitter): <b>${s.twitter ? '✅ conectado' : '⚪ opcional'}</b></div>
-          <div>Navegador: <b>${esc(browserName)}</b>${firefox ? ' · Firefox detectado ✅' : ''}</div>
+          <div>Sessão do YouTube: <b>${s.youtube ? '✅ ativa' : '❌ não conectada'}</b></div>
+          <div>Sessão do X (Twitter): <b>${s.twitter ? '✅ ativa' : '⚪ opcional (públicos já funcionam)'}</b></div>
+          <div>Navegador: <b>${esc(browserName)}</b>${firefox ? ' · Firefox ✅' : ''}</div>
           <div>Cookies salvos: <b>${Number(s.count || 0)}</b></div>
-          <div>Sites: <b>${esc((s.domains || []).join(', ') || '—')}</b></div>
-          <div class="note" style="margin-top:12px"><b>Privacidade:</b> se um download falhar no WhatsApp, o bot responde apenas <b>“Não consegui baixar o vídeo. Fale com o Administrador.”</b> Nenhum IP, host ou erro interno é enviado ao usuário.</div>
-          <div class="note" style="margin-top:12px"><b>Segurança:</b> prefira uma conta secundária. Qualquer pessoa que usar os comandos de download poderá baixar com a sessão conectada.</div>
+          <div class="btn-row">${twButtons}</div>
+          <div style="margin-top:6px"><b>📁 Enviar cookies.txt</b> <span style="opacity:.7;font-size:12.5px">(alternativa sem navegador, TikTok, Instagram…)</span></div>
+          <input type="file" id="loginCookiesFile" accept=".txt,text/plain" onchange="uploadLoginCookies(this)" style="margin:6px 0">
+          <details id="loginManual" ${open}>
+            <summary>Ou colar o texto do cookies.txt</summary>
+            <textarea id="loginCookiesIn" rows="6" style="width:100%;margin:8px 0;background:#131814" placeholder="# Netscape HTTP Cookie File">${esc(draft)}</textarea>
+            <button class="btn" onclick="saveLoginCookies()">Salvar cookies colados</button>
+          </details>
         </div>
       </div>
     </div>`;
 }
+async function uploadLoginCookies(input){
+  const file = input.files && input.files[0];
+  if (!file) return;
+  if (file.size > 1.5 * 1024 * 1024) { toast('Arquivo grande demais para um cookies.txt (máx. 1,5 MB).', true); return; }
+  const text = await file.text();
+  if (await cookiesAction('save', { cookies: text })) { toast('Cookies importados. Testando…'); void cookiesAction('test'); }
+}
 async function cookiesAction(action, extra){
   try {
-    const data = await api('/cookies', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...extra }) });
-    loginState = data.cookies;
+    const res = await api('/cookies', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...extra }) });
+    loginState = res.cookies;
     applyLoginState();
-    if (data.test) toast(data.test.message, !data.test.ok);
+    if (res.test) toast(res.test.message, !res.test.ok);
     return true;
   } catch (e) { toast(e.message, true); return false; }
 }
 async function saveLoginCookies(){
-  if (await cookiesAction('save', { cookies: document.getElementById('loginCookiesIn').value })) toast('Cookies salvos. Clique em Testar conexão.');
-}
-async function loadCookieFile(){
-  try {
-    const input = document.getElementById('cookiesFile');
-    const file = input?.files?.[0];
-    if (!file) { toast('Escolha um arquivo cookies.txt primeiro.', true); return; }
-    if (file.size > 250_000) { toast('Arquivo grande demais. Exporte somente os cookies no formato Netscape.', true); return; }
-    const text = await file.text();
-    if (!text.includes('\t')) { toast('Este arquivo não parece um cookies.txt no formato Netscape.', true); return; }
-    if (await cookiesAction('save', { cookies: text })) toast('Cookies importados. Clique em Testar conexão.');
-  } catch (e) { toast(e.message || 'Não consegui ler o arquivo.', true); }
+  if (await cookiesAction('save', { cookies: document.getElementById('loginCookiesIn').value })) { toast('Cookies salvos. Testando…'); void cookiesAction('test'); }
 }
 function clearLoginCookies(){
   if (confirm('Desconectar a conta e apagar os cookies?')) void cookiesAction('clear');

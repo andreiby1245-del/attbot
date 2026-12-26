@@ -4,34 +4,6 @@ Autoria configurada nas figurinhas e comandos: **Andrey**
 
 Este pacote conecta direto ao seu WhatsApp escaneando o **QR Code** (Aparelhos conectados do WhatsApp Web), **sem precisar de conta Meta Developer, sem tokens, sem webhook e sem arquivo .env obrigatório**.
 
-## Novidades da versão 3.3.1
-
-### Conexão fácil do YouTube
-
-No painel local, abra **Login YouTube / X** e clique em **Conectar YouTube**. O navegador abre em modo normal (sem depuração remota), por isso o Google não mostra mais o aviso **"This browser or app may not be secure"**.
-
-* **Firefox (recomendado):** se estiver instalado, o bot usa um perfil isolado, detecta o login sozinho e fecha a janela ao concluir.
-* **Chrome/Edge/Brave:** depois de entrar, feche a janela e clique em **Já entrei — concluir**.
-* **Se o navegador não puder ser lido:** importe um arquivo `cookies.txt` no formato Netscape pelo próprio painel.
-
-Depois use **Testar conexão** para confirmar que o YouTube aceitou a sessão. Sua senha nunca passa pelo bot.
-
-### Novos comandos de download
-
-* `!yt <link>` — vídeo ou Shorts do YouTube (também `!youtube` e `!shorts`).
-* `!ig <link>` — Reels e vídeos do Instagram (também `!instagram` e `!reels`).
-* `!ttk <link>` — vídeos do TikTok (também `!tiktok` e `!tt`).
-* `!x <link>` — vídeos e GIFs do X/Twitter (também `!twitter`).
-* `!fb <link>` — vídeos públicos do Facebook.
-
-### Privacidade e falhas de download
-
-Quando um vídeo não puder ser baixado, o bot responde somente:
-
-> Não consegui baixar o vídeo. Fale com o Administrador.
-
-Nenhum IP, host, porta, caminho interno ou erro bruto do `yt-dlp` é enviado ao WhatsApp. O diagnóstico técnico fica apenas no painel local, com os endereços de rede ocultados.
-
 ## 1. Como ligar no PC (jeito mais prático)
 
 ### No Windows (2 cliques)
@@ -39,7 +11,7 @@ Nenhum IP, host, porta, caminho interno ou erro bruto do `yt-dlp` é enviado ao 
 2. Extraia esta pasta do ZIP em qualquer lugar do seu PC (ex.: Área de Trabalho ou Documentos).
 3. Dê **dois cliques em `INICIAR-WINDOWS.bat`**:
    - Na primeira vez, ele instala os pacotes automaticamente (`npm install`).
-   - Em seguida, abre `http://localhost:3001` no seu navegador com o **QR Code nítido** (e também mostra no terminal).
+   - Em seguida, abre `http://127.0.0.1:3001` no seu navegador com o **QR Code nítido** (e também mostra no terminal).
  4. No celular, abra o **WhatsApp → Aparelhos conectados → Conectar um aparelho** e aponte a câmera para o QR Code!
  
  **Se não conseguir ler o QR:** na mesma página, informe seu número completo com DDI + DDD (ex.: 5511999999999) e clique em **Gerar QR + código**. Quando o WhatsApp devolver o código de 8 caracteres, ele aparecerá abaixo do QR e no terminal. No celular escolha **Conectar com número** e digite o código. O número fica no seu `config.json` local; ao reiniciar o bot, o código será solicitado automaticamente junto ao novo QR. Sem número, o WhatsApp não fornece um código e somente o QR pode ser exibido.
@@ -50,7 +22,7 @@ Nenhum IP, host, porta, caminho interno ou erro bruto do `yt-dlp` é enviado ao 
 ```bash
 sh iniciar.sh
 ```
-Abra `http://localhost:3001` no navegador ou escaneie o QR Code impresso no terminal.
+Abra `http://127.0.0.1:3001` no navegador ou escaneie o QR Code impresso no terminal.
 
 ## 2. Inteligência Artificial integrada
 
@@ -105,13 +77,13 @@ Todas as figurinhas saem com o pacote **Bmax 2.0** e autoria **Andrey**.
 ## 4. Boas práticas e avisos importantes
 
 - **Conexão WhatsApp Web (Baileys)**: funciona como um Aparelho Conectado do WhatsApp Web. Como não é a API empresarial da Meta, use de forma pessoal/moderada e **não faça disparos automáticos em massa (spam)** para evitar bloqueios no número pelo WhatsApp.
-- **Privacidade**: nunca compartilhe a pasta `sessao-whatsapp` com terceiros — ela guarda as chaves do seu aparelho conectado. Para trocar de número, clique em **Trocar número** em `http://localhost:3001` ou apague a pasta `sessao-whatsapp`.
+- **Privacidade**: nunca compartilhe a pasta `sessao-whatsapp` com terceiros — ela guarda as chaves do seu aparelho conectado. Para trocar de número, clique em **Trocar número** em `http://127.0.0.1:3001` ou apague a pasta `sessao-whatsapp`.
 - **Projeto independente**: código autoral gerado pelo BotForge Studio, sem reutilizar arquivos proprietários do Aleatory MD.
 
 ## Novidades da versão 2.2
 
 ### Atualizar sem fechar o bot
-O painel local (`http://localhost:3001`) tem a aba **Atualizações**. Ela compara os arquivos do PC com a origem (por padrão a pasta `bmax-2.0` deste repositório no GitHub), baixa só o que mudou, confere integridade e sintaxe, guarda backup em `backups/` e religa apenas o núcleo do bot. A janela continua aberta e o WhatsApp reconecta sem novo QR. Se a versão nova não iniciar, a anterior volta sozinha.
+O painel local (`http://127.0.0.1:3001`) tem a aba **Atualizações**. Ela compara os arquivos do PC com a origem (por padrão a pasta `bmax-2.0` deste repositório no GitHub), baixa só o que mudou, confere integridade e sintaxe, guarda backup em `backups/` e religa apenas o núcleo do bot. A janela continua aberta e o WhatsApp reconecta sem novo QR. Se a versão nova não iniciar, a anterior volta sozinha.
 
 - `main.mjs` é o supervisor (é ele que o `.bat`/`.sh` executam); `nucleo.mjs` é o bot em si.
 - Nunca são sobrescritos: `config.json`, `.env`, `sessao-whatsapp/` e `dados/` (ranking).
@@ -218,6 +190,15 @@ Tempo mínimo entre comandos por pessoa e por tipo (com aviso único de quanto f
 - **Extensões atualizadas:** `baileys ^7.2.2`, `sharp ^0.35.6`, `protobufjs ^7.6.6`.
 - **Painel local modernizado:** `panel-v3.css` + `panel-v3.js` com barra de telemetria em `/v3/telemetry`.
 
+### 3.3.2 — Login YouTube sem bloqueio, sincronização corrigida e todos os comandos
+
+* **Sincronização do painel local corrigida:** corrigido o erro de script da 3.3.1 que travava a barra ao vivo e os botões do painel.
+* **Login do YouTube sem "This browser or app may not be secure":** abre um navegador comum em perfil isolado (sem controle remoto/CDP). Com **Firefox** (recomendado), a conexão é detectada e concluída automaticamente; com **Chrome/Edge/Brave**, feche a janela após entrar e clique em **Já entrei — concluir** (ou envie `!youtube concluir`).
+* **Comando `!youtube` no privado do Administrador:** subcomandos `!youtube conectar`, `!youtube concluir`, `!youtube status`, `!youtube testar`, `!youtube cancelar`, `!youtube sair` ou envio de `cookies.txt` como documento.
+* **Falha de download = "Fale com o Administrador":** quando `!b`, `!yt`, `!ig`, `!ttk`, `!x`, `!fb` ou `!musica` falham, quem pediu recebe apenas `Não consegui baixar o vídeo. Fale com o Administrador.` Nenhum IP, porta, endereço local ou caminho do PC aparece nas mensagens do bot. O Administrador recebe o motivo no privado (1 aviso por tipo a cada 15 min).
+* **Comandos novos:** `!youtube`, `!yt`, `!ig`, `!ttk`, `!x`, `!fb`, `!admin`, `!ppt`, `!ship`, `!decide`, `!frase`, `!piada`, `!morse`, `!cep`, `!wiki`.
+* **Correções:** `!dado`, `!moeda`, `!sorteio` e `!level` voltaram a responder normalmente.
+
 ### 3.1.0 — novo painel local, 8 comandos, filtros, lembretes e boot em 12 etapas
 - **Painel local redesenhado:** telemetria integrada ao `.content` (6 KPIs), banner pulsante de atualização, sparkline das últimas figurinhas e ações rápidas — sem quebrar nenhum ID ou fluxo do `panel.html` original.
 - **8 novos comandos:** `!calc`, `!traduz`, `!senha`, `!qrcode`, `!lembrete`, `!filtro`, `!audio` e `!level` (todos via `extras.mjs` com hot-reload).
@@ -231,7 +212,7 @@ Vale para qualquer mudança nos arquivos do bot. Pré-requisito: o PC já estar 
 
 **Caminho A — painel online como origem (sem GitHub)**
 1. Com o painel online **publicado em endereço público** (o endereço de pré-visualização é protegido e o bot recebe "acesso recusado"), abra a página **Atualizações & Ranking** e copie o endereço que termina em `/api/update`.
-2. No PC, em `http://localhost:3001` → **Atualizações** → *Origem e modo* → escolha **Painel online**, cole o endereço e clique em **Salvar origem** (só na primeira vez).
+2. No PC, em `http://127.0.0.1:3001` → **Atualizações** → *Origem e modo* → escolha **Painel online**, cole o endereço e clique em **Salvar origem** (só na primeira vez).
 3. Clique em **Verificar agora** e depois em **Importar atualização agora**. O núcleo religa sozinho em segundos; a janela do bot continua aberta.
 
 **Caminho B — GitHub como origem (padrão do bot)**

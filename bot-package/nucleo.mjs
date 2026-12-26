@@ -18,7 +18,8 @@ import { createUpdater, describeSource, RESTART_CODE, RESTART_INSTALL_CODE } fro
 import { migrateConfig, resolveIntervals, resolvePoints, resolveLimits, resolveUpdate, VOICE_PRESET_IDS, POINTS_NOTIFY_MODES } from './defaults.mjs';
 import { listProviders, testProviders, PROVIDER_ORDER, PROVIDERS, KEY_SETTINGS, keylessEnabled, resetModelCache } from './llm.mjs';
 import { GAME_LIST } from './games.mjs';
-import { createYoutubeLogin, cookieLines, cookieRows, hasYoutubeSession, findBrowser } from './youtube-login.mjs';
+import { createYoutubeLogin, cookieLines, cookieRows, hasYoutubeSession, findBrowser, canOpenBrowser, importCookiesText } from './youtube-login.mjs';
+import { testYoutubeAccess } from './download.mjs';
 import { redactNetworkInfo } from './privacy.mjs';
 
 const baseDir = dirname(fileURLToPath(import.meta.url));
@@ -97,6 +98,8 @@ if (process.argv.includes('--console')) {
 
   const youtubeLogin = createYoutubeLogin({ dataDir, onLog: entry => pushLog(entry) });
 
+  let lastTest = null;
+
   async function cookiesState() {
     const path = join(dataDir, 'cookies.txt');
     const text = await readFile(path, 'utf8').catch(() => '');
@@ -114,6 +117,8 @@ if (process.argv.includes('--console')) {
       browser: Boolean(findBrowser()),
       browsers: youtubeLogin.browsers(),
       hasFirefox: youtubeLogin.hasFirefox(),
+      canLogin: canOpenBrowser(),
+      lastTest,
       login: youtubeLogin.status(),
     };
   }
@@ -323,6 +328,7 @@ if (process.argv.includes('--console')) {
   const controller = createWhatsAppController({
     authDir: join(baseDir, 'sessao-whatsapp'),
     dataDir,
+    youtubeLogin,
     store,
     getConfig: async () => ({ ...(await loadConfig().catch(() => initialConfig)), version: appVersion }),
     getStartupReport: () => startupReport,
@@ -341,7 +347,7 @@ if (process.argv.includes('--console')) {
       console.log('\n================ ESCANEIE O QR CODE NO WHATSAPP ================');
       console.log('Abra o WhatsApp no celular → Aparelhos conectados → Conectar aparelho');
       qrcodeTerminal.generate(qr, { small: true });
-      console.log(`Painel HTML local (QR + código de pareamento): http://localhost:${port}`);
+      console.log(`Painel HTML local (QR + código de pareamento): http://127.0.0.1:${port}`);
       console.log('Se preferir código: informe seu DDI + DDD + número no painel.\n');
     },
     async onChannelForward({ id, jid }) {
@@ -371,10 +377,11 @@ if (process.argv.includes('--console')) {
 
   const server = createServer(async (req, res) => {
     try {
-      const url = new URL(req.url || '/', `http://localhost:${port}`);
+      const url = new URL(req.url || '/', `http://127.0.0.1:${port}`);
       // O painel só responde pelo próprio PC (protege contra sites tentando acessar 127.0.0.1).
-      const allowedHosts = [`127.0.0.1:${port}`, `localhost:${port}`];
-      if (!allowedHosts.includes(String(req.headers.host || ''))) {
+      const allowedHosts = [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`];
+      const reqHost = String(req.headers.host || '').toLowerCase();
+      if (!allowedHosts.includes(reqHost)) {
         res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
         res.end('Painel disponível apenas neste computador.');
         return;
@@ -384,18 +391,18 @@ if (process.argv.includes('--console')) {
         if (site && site !== 'same-origin' && site !== 'none') return false;
         const origin = req.headers.origin;
         if (!origin) return true;
-        try { return allowedHosts.includes(new URL(origin).host); } catch { return false; }
+        try { return allowedHosts.includes(new URL(origin).host.toLowerCase()); } catch { return false; }
       };
       const sendJson = (status, payload) => {
         res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
         res.end(JSON.stringify(payload));
       };
-      const readJsonBody = async () => {
+      const readJsonBody = async (maxBytes = 64_000) => {
         const chunks = [];
         let bytes = 0;
         for await (const chunk of req) {
           bytes += chunk.length;
-          if (bytes > 24_000) throw new Error('Requisição muito grande.');
+          if (bytes > maxBytes) throw new Error('Requisição muito grande.');
           chunks.push(chunk);
         }
         return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
@@ -515,24 +522,28 @@ if (process.argv.includes('--console')) {
       }
       if (req.method === 'POST' && url.pathname === '/cookies') {
         if (!isLocalOrigin()) { sendJson(403, { error: 'Origem não permitida.' }); return; }
-        const body = await readJsonBody();
-        if (body.action === 'login') await youtubeLogin.start(body.site || 'youtube');
-        else if (body.action === 'test') {
-          const test = await youtubeLogin.test(body.site || 'youtube');
-          sendJson(200, { cookies: await cookiesState(), test });
-          return;
-        }
-        else if (body.action === 'finish') await youtubeLogin.finish();
-        else if (body.action === 'cancel') youtubeLogin.cancel();
-        else if (body.action === 'clear') {
+        const body = await readJsonBody(2 * 1024 * 1024);
+        if (body.action === 'login') {
+          lastTest = null;
+          await youtubeLogin.start(body.site || 'youtube');
+        } else if (body.action === 'finish') {
+          lastTest = null;
+          await youtubeLogin.finish();
+        } else if (body.action === 'cancel') {
+          youtubeLogin.cancel();
+        } else if (body.action === 'clear') {
+          lastTest = null;
           await youtubeLogin.disconnect(body.site || 'all');
           pushLog({ level: 'WARN', text: 'Conta de download desconectada.' });
         } else if (body.action === 'save') {
-          const lines = cookieLines(body.cookies);
-          if (!lines.length) throw new Error('Nenhum cookie válido. Use o formato Netscape (cookies.txt).');
-          await mkdir(dataDir, { recursive: true });
-          await writeFile(join(dataDir, 'cookies.txt'), ['# Netscape HTTP Cookie File', ...lines].join('\n') + '\n', { encoding: 'utf8', mode: 0o600 });
-          pushLog({ level: 'OK', text: `${lines.length} cookies salvos em dados/cookies.txt.` });
+          lastTest = null;
+          const info = await importCookiesText(dataDir, body.cookies);
+          pushLog({ level: 'OK', text: `${info.count} cookies salvos em dados/cookies.txt.` });
+        } else if (body.action === 'test') {
+          lastTest = { ...(await testYoutubeAccess({ cookiesFile: join(dataDir, 'cookies.txt') })), at: new Date().toISOString() };
+          pushLog({ level: lastTest.ok ? 'OK' : 'WARN', text: `Teste do YouTube: ${lastTest.message}` });
+          sendJson(200, { cookies: await cookiesState(), test: lastTest });
+          return;
         } else throw new Error('Ação de cookies inválida.');
         sendJson(200, { cookies: await cookiesState() });
         return;
@@ -904,7 +915,7 @@ if (process.argv.includes('--console')) {
 
   server.listen(port, '127.0.0.1', () => {
     console.log(`\n${initialConfig.settings.name} pronto no PC!`);
-    console.log(`Painel HTML completo + QR Code: http://localhost:${port}`);
+    console.log(`Painel HTML completo + QR Code: http://127.0.0.1:${port}`);
     console.log(`Versão ${appVersion} · atualização AUTOMÁTICA ativa (GitHub attbot, a cada 5 min)${supervised ? ' (sem fechar o bot)' : ''}.`);
     // Depois de alguns segundos estável, a última atualização é considerada boa.
     const healthy = setTimeout(() => void updater.confirmHealthy(), 12_000);

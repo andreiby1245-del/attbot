@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 
 const DOWNLOAD_COMMANDS = [
-  { name: "yt", aliases: "youtube, shorts", description: "Vídeo ou Shorts do YouTube", example: "https://youtube.com/shorts/..." },
+  { name: "yt", aliases: "shorts", description: "Vídeo ou Shorts do YouTube", example: "https://youtube.com/shorts/..." },
   { name: "ig", aliases: "instagram, reels", description: "Reels e vídeos do Instagram", example: "https://www.instagram.com/reel/..." },
   { name: "ttk", aliases: "tiktok, tt", description: "Vídeos do TikTok", example: "https://www.tiktok.com/@user/video/..." },
   { name: "x", aliases: "twitter", description: "Vídeos e GIFs do X/Twitter", example: "https://x.com/usuario/status/..." },
@@ -48,7 +48,7 @@ export function YoutubeView({
           <div className="p-6 sm:p-8">
             <div className="inline-flex items-center gap-2 rounded-full bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700 ring-1 ring-rose-100">
               <Youtube className="h-4 w-4" />
-              Conexão fácil · v3.3.1
+              Conexão fácil · v3.3.2
             </div>
             <h2 className="mt-4 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
               YouTube conectado em um clique
@@ -84,7 +84,7 @@ export function YoutubeView({
                 className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-800"
               >
                 <Download className="h-4 w-4" />
-                Baixar pacote v3.3.1
+                Baixar pacote v3.3.2
               </a>
             </div>
           </div>
@@ -148,9 +148,9 @@ export function YoutubeView({
               <span className="text-sm font-semibold">Já existentes</span>
             </div>
             <p className="mt-3 text-xs leading-5 text-emerald-900">
-              <strong>{prefix}b &lt;link&gt;</strong> continua baixando qualquer plataforma suportada.
+              <strong>{prefix}youtube</strong> no privado do Administrador conecta ou testa a conta Google e aceita envio de <code>cookies.txt</code>.
               <br />
-              <strong>{prefix}musica &lt;link ou nome&gt;</strong> baixa somente o áudio em MP3.
+              <strong>{prefix}b &lt;link&gt;</strong> e <strong>{prefix}musica &lt;link ou nome&gt;</strong> seguem ativos com aviso privado apenas para o Administrador.
             </p>
           </div>
         </div>
