@@ -190,6 +190,14 @@ Tempo mínimo entre comandos por pessoa e por tipo (com aviso único de quanto f
 - **Extensões atualizadas:** `baileys ^7.2.2`, `sharp ^0.35.6`, `protobufjs ^7.6.6`.
 - **Painel local modernizado:** `panel-v3.css` + `panel-v3.js` com barra de telemetria em `/v3/telemetry`.
 
+### 3.3.0 — YouTube fácil, falha de download só com o Administrador e 10 comandos novos
+
+* **Login do YouTube em 1 passo:** no painel, aba **Conectar YouTube / X**, há um botão único com passos (clicar → entrar → pronto) e teste automático da conta. No WhatsApp, o Administrador (a conta do próprio bot) envia `!youtube` **no privado**: o bot abre o login no PC, avisa quando conectou e testa. Subcomandos: `!youtube status`, `!youtube testar`, `!youtube conectar`, `!youtube cancelar`, `!youtube sair`.
+* **Sem navegador no PC?** Envie o `cookies.txt` como arquivo com a legenda `!youtube` (ou use *Enviar cookies.txt* no painel). Os cookies de outras plataformas são preservados.
+* **Falha de download = "Fale com o Administrador":** quando um `!b` ou `!musica` não baixa, quem pediu só recebe essa mensagem. Nenhum endereço, IP, porta ou caminho do PC aparece em respostas do bot (todas as mensagens de erro passam por um filtro). O motivo vai para os logs e, no privado, para o Administrador (1 aviso por tipo a cada 15 min; desligue com `notifyAdminOnDownloadFail: false` no `config.json`).
+* **Comandos novos:** `!youtube` (Administrador), `!admin`, `!ppt`, `!ship`, `!decide`, `!frase`, `!piada`, `!morse`, `!cep`, `!wiki`.
+* **Correções:** `!dado`, `!moeda`, `!sorteio` e `!level` estavam sendo tratados como jogos de rodada e não respondiam.
+
 ### 3.1.0 — novo painel local, 8 comandos, filtros, lembretes e boot em 12 etapas
 - **Painel local redesenhado:** telemetria integrada ao `.content` (6 KPIs), banner pulsante de atualização, sparkline das últimas figurinhas e ações rápidas — sem quebrar nenhum ID ou fluxo do `panel.html` original.
 - **8 novos comandos:** `!calc`, `!traduz`, `!senha`, `!qrcode`, `!lembrete`, `!filtro`, `!audio` e `!level` (todos via `extras.mjs` com hot-reload).

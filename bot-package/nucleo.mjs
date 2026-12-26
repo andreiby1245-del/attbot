@@ -18,7 +18,8 @@ import { createUpdater, describeSource, RESTART_CODE, RESTART_INSTALL_CODE } fro
 import { migrateConfig, resolveIntervals, resolvePoints, resolveLimits, resolveUpdate, VOICE_PRESET_IDS, POINTS_NOTIFY_MODES } from './defaults.mjs';
 import { listProviders, testProviders, PROVIDER_ORDER, PROVIDERS, KEY_SETTINGS, keylessEnabled, resetModelCache } from './llm.mjs';
 import { GAME_LIST } from './games.mjs';
-import { createYoutubeLogin, cookieLines, findBrowser } from './youtube-login.mjs';
+import { createYoutubeLogin, cookieLines, findBrowser, canOpenBrowser, importCookiesText } from './youtube-login.mjs';
+import { testYoutubeAccess } from './download.mjs';
 
 const baseDir = dirname(fileURLToPath(import.meta.url));
 const configPath = join(baseDir, 'config.json');
@@ -96,6 +97,8 @@ if (process.argv.includes('--console')) {
 
   const youtubeLogin = createYoutubeLogin({ dataDir, onLog: entry => pushLog(entry) });
 
+  let lastTest = null;
+
   async function cookiesState() {
     const path = join(dataDir, 'cookies.txt');
     const rows = cookieLines(await readFile(path, 'utf8').catch(() => '')).map(l => l.split('\t'));
@@ -109,6 +112,8 @@ if (process.argv.includes('--console')) {
       domains: domains.slice(0, 8),
       path: 'dados/cookies.txt',
       browser: Boolean(findBrowser()),
+      canLogin: canOpenBrowser(),
+      lastTest,
       login: youtubeLogin.status(),
     };
   }
@@ -317,6 +322,7 @@ if (process.argv.includes('--console')) {
   const controller = createWhatsAppController({
     authDir: join(baseDir, 'sessao-whatsapp'),
     dataDir,
+    youtubeLogin,
     store,
     getConfig: async () => ({ ...(await loadConfig().catch(() => initialConfig)), version: appVersion }),
     getStartupReport: () => startupReport,
@@ -516,11 +522,11 @@ if (process.argv.includes('--console')) {
           await youtubeLogin.disconnect(body.site || 'all');
           pushLog({ level: 'WARN', text: 'Conta de download desconectada.' });
         } else if (body.action === 'save') {
-          const lines = cookieLines(body.cookies);
-          if (!lines.length) throw new Error('Nenhum cookie válido. Use o formato Netscape (cookies.txt).');
-          await mkdir(dataDir, { recursive: true });
-          await writeFile(join(dataDir, 'cookies.txt'), ['# Netscape HTTP Cookie File', ...lines].join('\n') + '\n', { encoding: 'utf8', mode: 0o600 });
-          pushLog({ level: 'OK', text: `${lines.length} cookies salvos em dados/cookies.txt.` });
+          const info = await importCookiesText(dataDir, body.cookies);
+          pushLog({ level: 'OK', text: `${info.count} cookies salvos em dados/cookies.txt.` });
+        } else if (body.action === 'test') {
+          lastTest = { ...(await testYoutubeAccess({ cookiesFile: join(dataDir, 'cookies.txt') })), at: new Date().toISOString() };
+          pushLog({ level: lastTest.ok ? 'OK' : 'WARN', text: `Teste do YouTube: ${lastTest.message}` });
         } else throw new Error('Ação de cookies inválida.');
         sendJson(200, { cookies: await cookiesState() });
         return;

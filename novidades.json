@@ -1,20 +1,20 @@
 {
-  "version": "3.2.4",
-  "previousVersion": "3.2.3",
-  "releasedAt": "2026-12-24",
+  "version": "3.3.0",
+  "previousVersion": "3.2.4",
+  "releasedAt": "2026-12-26",
   "repo": "andreiby1245-del/attbot",
   "branch": "main",
-  "title": "Bmax 2.0 v3.2.4 — Vídeo MP4 HD inline (sem documento), Baileys 7.3.0 e figurinhas melhores",
-  "summary": "Vídeos passam a ser enviados sempre como MP4 de vídeo no WhatsApp em HD (nunca como arquivo), Baileys atualizado para 7.3.0, figurinhas estáticas e com som com mais qualidade.",
+  "title": "Bmax 2.0 v3.3.0 — Login do YouTube fácil, falha de download só com o Administrador e 10 comandos novos",
+  "summary": "Conectar o YouTube virou 1 clique (ou 1 comando), vídeos que não baixam passam a responder só \"fale com o Administrador\" sem nenhum endereço do PC, e chegam 10 comandos novos.",
   "highlights": [
-    "🎬 Vídeo sempre como MP4 de vídeo inline no WhatsApp — acabou o envio em arquivo/documento. Se o original for grande, o bot recodifica na MAIOR resolução que couber (até 1080p HD) mantendo H.264/AAC e faststart.",
-    "🚀 Baileys atualizado de 7.2.2 para 7.3.0 (conexão e reconexão mais estáveis; todas as APIs usadas conferidas).",
-    "🖼️ Figurinhas estáticas com mais qualidade: orçamento 100 KB → 128 KB, esforço de compressão maior e alpha melhor.",
-    "🔊 Figurinhas com som mais nítidas: áudio Opus 32k → 48k.",
-    "🎞️ Figurinhas animadas: degraus mais altos (até 15 fps e qualidade 72) para clipes curtos.",
-    "📥 A qualidade baixada e a aplicada continuam na legenda (ex.: 1080p · 60fps · H264/AAC · 45 MB · HD)."
+    "▶️ Login do YouTube fácil: botão único no painel (com passos e teste automático) ou o comando !youtube no privado do Administrador — o bot abre o login, avisa quando conectou e testa.",
+    "📁 Sem navegador no PC? Envie o cookies.txt como arquivo com a legenda !youtube, ou pelo painel.",
+    "🔒 Quando um vídeo não baixa, quem pediu só vê: \"Fale com o Administrador\". Nada de endereço, IP ou porta do PC nas mensagens.",
+    "📩 O Administrador recebe o motivo no privado (no máximo 1 aviso por tipo a cada 15 min).",
+    "🛠️ Correção: !dado, !moeda, !sorteio e !level voltaram a responder (eram tratados como jogos de rodada).",
+    "🧹 Ajustes: ajuda do !b atualizada e mensagens de erro de qualquer comando agora escondem IPs, localhost e caminhos."
   ],
-  "newCommands": [],
+  "newCommands": ["!youtube", "!admin", "!ppt", "!ship", "!decide", "!frase", "!piada", "!morse", "!cep", "!wiki"],
   "protectedPaths": [
     "sessao-whatsapp/",
     "config.json",

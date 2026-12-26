@@ -57,6 +57,17 @@ export const BUILTIN_COMMANDS = [
   { id: 'filtro', name: 'filtro', module: 'multimedia', enabled: true, description: 'Aplica filtro artístico 512×512 (pb, sepia, negativo, blur, nitidez, vintage).', response: 'Envie ou responda a uma foto com {{prefixo}}filtro sepia.' },
   { id: 'audio', name: 'audio', module: 'multimedia', enabled: true, description: 'Converte texto em nota de voz humanizada (TTS).', response: 'Use {{prefixo}}audio Bom dia, grupo! para receber a voz.' },
   { id: 'level', name: 'level', module: 'games', enabled: true, description: 'Mostra seu nível, XP e progresso detalhado com barra.', response: 'Envie {{prefixo}}level para ver seu nível e XP.' },
+  // Novos comandos v3.3.0 (hot-reload via extras.mjs)
+  { id: 'youtube', name: 'youtube', module: 'download', enabled: true, description: 'Administrador: conecta a conta do YouTube em 1 passo (login, status, teste, sair).', response: 'Só o Administrador usa: envie {{prefixo}}youtube no privado para conectar a conta do YouTube.' },
+  { id: 'admin', name: 'admin', module: 'core', enabled: true, description: 'Mostra como falar com o Administrador do bot.', response: 'Use {{prefixo}}admin para ver o contato do Administrador.' },
+  { id: 'ppt', name: 'ppt', module: 'games', enabled: true, description: 'Pedra, papel e tesoura contra o bot.', response: 'Use {{prefixo}}ppt pedra, {{prefixo}}ppt papel ou {{prefixo}}ppt tesoura.' },
+  { id: 'ship', name: 'ship', module: 'games', enabled: true, description: 'Compatibilidade entre duas pessoas marcadas (ou você e alguém do grupo).', response: 'Use {{prefixo}}ship @pessoa para ver a compatibilidade.' },
+  { id: 'decide', name: 'decide', module: 'games', enabled: true, description: 'O bot decide entre opções (ex.: !decide pizza ou lanche).', response: 'Use {{prefixo}}decide pizza ou lanche.' },
+  { id: 'frase', name: 'frase', module: 'utilities', enabled: true, description: 'Frase motivacional aleatória.', response: 'Use {{prefixo}}frase para uma frase do dia.' },
+  { id: 'piada', name: 'piada', module: 'utilities', enabled: true, description: 'Piada curta aleatória para animar o grupo.', response: 'Use {{prefixo}}piada para rir um pouco.' },
+  { id: 'morse', name: 'morse', module: 'utilities', enabled: true, description: 'Converte texto em código morse e vice-versa.', response: 'Use {{prefixo}}morse seu texto (ou cole o código morse para decodificar).' },
+  { id: 'cep', name: 'cep', module: 'utilities', enabled: true, description: 'Consulta endereço pelo CEP (ex.: !cep 01001000).', response: 'Use {{prefixo}}cep 01001000.' },
+  { id: 'wiki', name: 'wiki', module: 'search', enabled: true, description: 'Resumo da Wikipédia sobre qualquer assunto.', response: 'Use {{prefixo}}wiki buraco negro.' },
 ];
 
 export const DEFAULT_INTERVALS = {
@@ -321,6 +332,8 @@ export function migrateConfig(input) {
   setDefault('gameAnswersWithoutPrefix', false);
   setDefault('aiGroupLearning', true);
   setDefault('aiKeylessFallback', true);
+  // v3.3.0: quando um vídeo não baixa, só o Administrador recebe o motivo (no privado).
+  setDefault('notifyAdminOnDownloadFail', true);
 
   for (const [key, resolver] of [
     ['intervals', resolveIntervals],

@@ -193,3 +193,48 @@ export function createYoutubeLogin({ dataDir, onLog = () => {}, browserPath = nu
     },
   };
 }
+
+// ───────── v3.3.0 — conexão fácil (WhatsApp, painel e arquivo) ─────────
+
+/** Linux sem tela (servidor/Termux) não consegue abrir janela de login; Windows e macOS sempre conseguem. */
+export function canOpenBrowser() {
+  if (!findBrowser()) return false;
+  if (process.platform === 'linux') return Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
+  return true;
+}
+
+/** Diz quais plataformas têm sessão válida nas linhas de um cookies.txt. */
+export function analyzeCookieLines(lines) {
+  const rows = lines.map(line => line.split('\t'));
+  const names = (test) => new Set(rows.filter(r => test(cleanDomain(r[0]))).map(r => r[5]));
+  const yt = names(d => /(^|\.)(youtube\.com|google\.com)$/i.test(d));
+  const tw = names(d => /(^|\.)(x\.com|twitter\.com)$/i.test(d));
+  return {
+    count: rows.length,
+    youtube: yt.has('LOGIN_INFO') && (yt.has('SAPISID') || yt.has('__Secure-3PSID') || yt.has('SID')),
+    twitter: tw.has('auth_token') && tw.has('ct0'),
+  };
+}
+
+/** Estado atual dos cookies salvos em dados/cookies.txt. */
+export async function readCookiesStatus(dataDir) {
+  const text = await readFile(join(dataDir, 'cookies.txt'), 'utf8').catch(() => '');
+  return analyzeCookieLines(cookieLines(text));
+}
+
+/**
+ * Importa um cookies.txt (colado no painel ou enviado como arquivo no WhatsApp).
+ * Mantém os cookies de outras plataformas que não vieram no arquivo novo.
+ */
+export async function importCookiesText(dataDir, text) {
+  const incoming = cookieLines(text);
+  if (!incoming.length) throw new Error('Nenhum cookie válido no arquivo. Exporte no formato Netscape (cookies.txt).');
+  const domains = new Set(incoming.map(line => cleanDomain(line.split('\t')[0])));
+  const path = join(dataDir, 'cookies.txt');
+  const old = cookieLines(await readFile(path, 'utf8').catch(() => ''));
+  const kept = old.filter(line => !domains.has(cleanDomain(line.split('\t')[0])));
+  await mkdir(dataDir, { recursive: true });
+  await writeFile(path, ['# Netscape HTTP Cookie File', ...kept, ...incoming].join('\n') + '\n', { encoding: 'utf8', mode: 0o600 });
+  await chmod(path, 0o600).catch(() => {});
+  return readCookiesStatus(dataDir);
+}

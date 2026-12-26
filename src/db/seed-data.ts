@@ -161,6 +161,18 @@ const SEED_COMMANDS = [
   { name: "audio", module: "multimedia", emoji: "🎧", description: "Converte texto em nota de voz humanizada (TTS).", usage: "!audio Bom dia, grupo!", response: "Envia áudio PTT humanizado.", aliases: "voz, tts, falar", isNew: true, hotReloadable: true, cooldownSec: 6, usageCount: 7, versionAdded: "3.1.0" },
   { name: "level", module: "games", emoji: "📶", description: "Nível, XP e progresso detalhado com barra.", usage: "!level", response: "Mostra nível, XP e ranking.", aliases: "nivel, xp", isNew: true, hotReloadable: true, cooldownSec: 3, usageCount: 13, versionAdded: "3.1.0" },
 
+  // Novos comandos v3.3.0
+  { name: "youtube", module: "download", emoji: "▶️", description: "Administrador: conecta a conta do YouTube em 1 passo (conectar, status, testar, sair; aceita cookies.txt por arquivo).", usage: "!youtube conectar", response: "Abre o login no PC do bot e avisa quando conectar.", aliases: "yt, loginyoutube", isNew: true, hotReloadable: true, cooldownSec: 3, usageCount: 0, versionAdded: "3.3.0" },
+  { name: "admin", module: "core", emoji: "👤", description: "Mostra como falar com o Administrador do bot.", usage: "!admin", response: "Exibe o contato do Administrador.", aliases: "adm, suporte", isNew: true, hotReloadable: true, cooldownSec: 3, usageCount: 0, versionAdded: "3.3.0" },
+  { name: "ppt", module: "games", emoji: "✊", description: "Pedra, papel e tesoura contra o bot.", usage: "!ppt pedra", response: "Joga pedra, papel e tesoura.", aliases: "jokenpo", isNew: true, hotReloadable: true, cooldownSec: 3, usageCount: 0, versionAdded: "3.3.0" },
+  { name: "ship", module: "games", emoji: "💘", description: "Compatibilidade entre duas pessoas marcadas.", usage: "!ship @pessoa", response: "Calcula a compatibilidade do par.", aliases: "casal, par", isNew: true, hotReloadable: true, cooldownSec: 3, usageCount: 0, versionAdded: "3.3.0" },
+  { name: "decide", module: "games", emoji: "🤔", description: "O bot decide entre opções.", usage: "!decide pizza ou lanche", response: "Escolhe uma das opções.", aliases: "decidir, escolhe", isNew: true, hotReloadable: true, cooldownSec: 3, usageCount: 0, versionAdded: "3.3.0" },
+  { name: "frase", module: "utilities", emoji: "💭", description: "Frase motivacional aleatória.", usage: "!frase", response: "Envia uma frase do dia.", aliases: "motivacao, pensamento", isNew: true, hotReloadable: true, cooldownSec: 3, usageCount: 0, versionAdded: "3.3.0" },
+  { name: "piada", module: "utilities", emoji: "😂", description: "Piada curta aleatória.", usage: "!piada", response: "Envia uma piada.", aliases: "piadinha", isNew: true, hotReloadable: true, cooldownSec: 3, usageCount: 0, versionAdded: "3.3.0" },
+  { name: "morse", module: "utilities", emoji: "🔤", description: "Converte texto em código morse e vice-versa.", usage: "!morse sos", response: "Codifica ou decodifica morse.", aliases: "", isNew: true, hotReloadable: true, cooldownSec: 3, usageCount: 0, versionAdded: "3.3.0" },
+  { name: "cep", module: "utilities", emoji: "📮", description: "Consulta endereço pelo CEP (ViaCEP).", usage: "!cep 01001000", response: "Mostra rua, bairro e cidade.", aliases: "", isNew: true, hotReloadable: true, cooldownSec: 3, usageCount: 0, versionAdded: "3.3.0" },
+  { name: "wiki", module: "search", emoji: "📚", description: "Resumo da Wikipédia sobre qualquer assunto.", usage: "!wiki buraco negro", response: "Resume o verbete da Wikipédia.", aliases: "wikipedia", isNew: true, hotReloadable: true, cooldownSec: 3, usageCount: 0, versionAdded: "3.3.0" },
+
   // Comandos originais preservados do repositório andreiby1245-del/attbot
   { name: "f", module: "multimedia", emoji: "🖼️", description: "Cria figurinha WebP 512×512 limpa com autoria e tempo de geração.", usage: "!f (com foto)", response: "Envie uma foto com !f ou responda a uma foto.", aliases: "figurinha, s", cooldownSec: 4, usageCount: 312 },
   { name: "fs", module: "multimedia", emoji: "🔊", description: "Vídeo (corte automático de 10s) ou foto narrada pela IA em figurinha com som 512×512.", usage: "!fs [0:20]", response: "Envie vídeo ou foto com !fs.", aliases: "", cooldownSec: 8, usageCount: 204 },
@@ -237,7 +249,7 @@ export async function runSeed(): Promise<void> {
       author: "Andrey",
       prefix: "!",
       timezone: "America/Sao_Paulo",
-      currentVersion: "3.2.4",
+      currentVersion: "3.3.0",
       repoVersion: "2.8.1",
       repoSlug: "andreiby1245-del/attbot",
       repoBranch: "main",
@@ -359,8 +371,8 @@ export async function runSeed(): Promise<void> {
   await db.update(botSettings).set({ currentVersion: "3.1.3" }).where(eqFn(botSettings.currentVersion, "3.1.1"));
   await db.update(botSettings).set({ currentVersion: "3.1.4" }).where(eqFn(botSettings.currentVersion, "3.1.2"));
   await db.update(botSettings).set({ currentVersion: "3.1.5" }).where(eqFn(botSettings.currentVersion, "3.1.3"));
-  for (const prev of ["3.1.4", "3.1.5", "3.1.6", "3.1.7", "3.2.0", "3.2.1", "3.2.2", "3.2.3"]) {
-    await db.update(botSettings).set({ currentVersion: "3.2.4" }).where(eqFn(botSettings.currentVersion, prev));
+  for (const prev of ["3.1.4", "3.1.5", "3.1.6", "3.1.7", "3.2.0", "3.2.1", "3.2.2", "3.2.3", "3.2.4"]) {
+    await db.update(botSettings).set({ currentVersion: "3.3.0" }).where(eqFn(botSettings.currentVersion, prev));
   }
   await db.update(botCommands).set({ description: "Baixa vídeos na melhor qualidade de X (Twitter), Instagram, TikTok e YouTube (ou .mp4)." }).where(eqFn(botCommands.name, "b"));
   // aposentar comandos removidos

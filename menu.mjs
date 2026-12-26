@@ -31,6 +31,7 @@ const COMMAND_EMOJI = {
   clima: '🌤️', cotacao: '💱', resumo: '📑',
   calc: '🧮', traduz: '🌐', senha: '🔐', qrcode: '🔳',
   lembrete: '⏰', filtro: '🎨', audio: '🎧', level: '📶',
+  youtube: '▶️', admin: '👤', ppt: '✊', ship: '💘', decide: '🤔', frase: '💭', piada: '😂', morse: '🔤', cep: '📮', wiki: '📚',
 };
 
 function shortDescription(text) {
